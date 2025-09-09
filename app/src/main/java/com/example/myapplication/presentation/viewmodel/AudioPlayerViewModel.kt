@@ -1,0 +1,191 @@
+package com.example.myapplication.presentation.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.myapplication.domain.model.AudioFile
+import com.example.myapplication.domain.model.PlaybackState
+import com.example.myapplication.domain.usecase.LoadAudioFileUseCase
+import com.example.myapplication.domain.usecase.NextButtonUseCase
+import com.example.myapplication.domain.usecase.PlayPauseAudioUseCase
+import com.example.myapplication.domain.usecase.PreviousButtonUseCase
+import com.example.myapplication.domain.repository.AudioPlayerRepository
+import com.example.myapplication.domain.repository.AudioRepository
+import com.example.myapplication.utils.PermissionHandler
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class AudioPlayerUiState(
+    val playbackState: PlaybackState = PlaybackState(),
+    val availableAudioFiles: List<AudioFile> = emptyList(),
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val showFilePicker: Boolean = false
+)
+
+@HiltViewModel
+class AudioPlayerViewModel @Inject constructor(
+    private val playPauseAudioUseCase: PlayPauseAudioUseCase,
+    private val previousButtonUseCase: PreviousButtonUseCase,
+    private val nextButtonUseCase: NextButtonUseCase,
+    private val loadAudioFileUseCase: LoadAudioFileUseCase,
+    private val audioPlayerRepository: AudioPlayerRepository,
+    private val audioRepository: AudioRepository,
+    private val permissionHandler: PermissionHandler
+) : ViewModel() {
+    
+    private val _uiState = MutableStateFlow(AudioPlayerUiState())
+    val uiState: StateFlow<AudioPlayerUiState> = _uiState.asStateFlow()
+    
+    init {
+        observePlaybackState()
+        loadAvailableAudioFiles()
+    }
+    
+    private fun observePlaybackState() {
+        viewModelScope.launch {
+            combine(
+                audioPlayerRepository.playbackState,
+                _uiState
+            ) { playbackState, currentUiState ->
+                currentUiState.copy(
+                    playbackState = playbackState,
+                    error = playbackState.error
+                )
+            }.collect { newState ->
+                _uiState.value = newState
+            }
+        }
+    }
+    
+    private fun loadAvailableAudioFiles() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            
+            audioRepository.getAvailableAudioFiles()
+                .onSuccess { audioFiles ->
+                    _uiState.value = _uiState.value.copy(
+                        availableAudioFiles = audioFiles,
+                        isLoading = false
+                    )
+                }
+                .onFailure { exception ->
+                    _uiState.value = _uiState.value.copy(
+                        error = "Failed to load audio files: ${exception.message}",
+                        isLoading = false
+                    )
+                }
+        }
+    }
+    
+    fun onPlayPauseClicked() {
+        viewModelScope.launch {
+            try {
+                val isCurrentlyPlaying = _uiState.value.playbackState.isPlaying
+                playPauseAudioUseCase(isCurrentlyPlaying)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    error = "Playback error: ${e.message}"
+                )
+            }
+        }
+    }
+    
+    fun onPreviousClicked() {
+        viewModelScope.launch {
+            try {
+                previousButtonUseCase()
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    error = "Previous button error: ${e.message}"
+                )
+            }
+        }
+    }
+    
+    fun onNextClicked() {
+        viewModelScope.launch {
+            try {
+                nextButtonUseCase()
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    error = "Next button error: ${e.message}"
+                )
+            }
+        }
+    }
+    
+    fun onAudioFileSelected(audioFile: AudioFile) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            
+            try {
+                loadAudioFileUseCase(audioFile)
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    showFilePicker = false
+                )
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    error = "Failed to load audio file: ${e.message}",
+                    isLoading = false
+                )
+            }
+        }
+    }
+    
+    fun onSeekTo(positionMs: Long) {
+        viewModelScope.launch {
+            try {
+                audioPlayerRepository.seekTo(positionMs)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    error = "Seek error: ${e.message}"
+                )
+            }
+        }
+    }
+    
+    fun onShowFilePicker() {
+        if (permissionHandler.hasAudioPermissions()) {
+            _uiState.value = _uiState.value.copy(showFilePicker = true)
+            loadAvailableAudioFiles()
+        } else {
+            requestAudioPermission()
+        }
+    }
+    
+    fun onHideFilePicker() {
+        _uiState.value = _uiState.value.copy(showFilePicker = false)
+    }
+    
+    private fun requestAudioPermission() {
+        permissionHandler.requestAudioPermissions { granted ->
+            if (granted) {
+                _uiState.value = _uiState.value.copy(showFilePicker = true)
+                loadAvailableAudioFiles()
+            } else {
+                // Handle permission denied - could show a message to user
+            }
+        }
+    }
+    
+    fun onErrorDismissed() {
+        _uiState.value = _uiState.value.copy(error = null)
+    }
+    
+    fun refreshAudioFiles() {
+        loadAvailableAudioFiles()
+    }
+    
+    override fun onCleared() {
+        super.onCleared()
+        viewModelScope.launch {
+            audioPlayerRepository.release()
+        }
+    }
+}
