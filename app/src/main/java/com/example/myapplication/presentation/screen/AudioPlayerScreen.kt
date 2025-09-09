@@ -22,6 +22,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.myapplication.presentation.viewmodel.AudioPlayerViewModel
+import com.example.myapplication.service.MediaSessionManager
+import com.example.myapplication.di.MediaSessionManagerEntryPoint
+import dagger.hilt.android.EntryPointAccessors
+import androidx.compose.ui.platform.LocalContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -31,6 +35,28 @@ fun AudioPlayerScreen(
     viewModel: AudioPlayerViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    
+    // Setup MediaSession integration
+    LaunchedEffect(viewModel) {
+        val entryPoint = EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            MediaSessionManagerEntryPoint::class.java
+        )
+        val mediaSessionManager = entryPoint.mediaSessionManager()
+        
+        // Connect ViewModel to MediaSession
+        mediaSessionManager.connectViewModel(viewModel)
+        
+        // Set up playback callbacks
+        mediaSessionManager.setPlaybackCallbacks(
+            onPlay = { viewModel.play() },
+            onPause = { viewModel.pause() },
+            onPrevious = { viewModel.onPreviousClicked() },
+            onNext = { viewModel.onNextClicked() },
+            onSeekTo = { position -> viewModel.onSeekTo(position) }
+        )
+    }
     
     // Show error snackbar
     uiState.error?.let { error ->

@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.myapplication.navigation.AppNavigation
+import com.example.myapplication.service.MediaSessionManager
 import com.example.myapplication.ui.theme.MyApplicationTheme
 import com.example.myapplication.utils.PermissionHandler
 import dagger.hilt.android.AndroidEntryPoint
@@ -23,11 +24,18 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var permissionHandler: PermissionHandler
     
+    @Inject
+    lateinit var mediaSessionManager: MediaSessionManager
+    
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         
         // Setup permission launcher
         permissionHandler.setupPermissionLauncher(this)
+        
+        // Initialize MediaSession service
+        mediaSessionManager.bindToService()
+        lifecycle.addObserver(mediaSessionManager)
         
         enableEdgeToEdge()
         setContent {

@@ -111,6 +111,30 @@ class AudioPlayerViewModel @Inject constructor(
         }
     }
     
+    fun play() {
+        viewModelScope.launch {
+            try {
+                audioPlayerRepository.play()
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    error = "Play error: ${e.message}"
+                )
+            }
+        }
+    }
+    
+    fun pause() {
+        viewModelScope.launch {
+            try {
+                audioPlayerRepository.pause()
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    error = "Pause error: ${e.message}"
+                )
+            }
+        }
+    }
+    
     fun onPreviousClicked() {
         viewModelScope.launch {
             try {
