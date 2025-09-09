@@ -16,7 +16,7 @@ class PreviousButtonUseCase @Inject constructor(
 ) {
     private var slowPlaybackJob: Job? = null
     
-    suspend operator fun invoke(rewindDurationMs: Long = 10_000L) {
+    suspend operator fun invoke(rewindDurationMs: Long = 10_000L, rewindSpeed: Float = 0.5f) {
         // Cancel any existing slow playback job
         slowPlaybackJob?.cancel()
         
@@ -33,8 +33,8 @@ class PreviousButtonUseCase @Inject constructor(
         audioPlayerRepository.seekTo(newPosition)
         
         if (wasPlaying && actualRewindAmount > 0) {
-            // Set playback speed to 0.5x for the rewound segment
-            audioPlayerRepository.setPlaybackSpeed(0.5f)
+            // Set playback speed for the rewound segment
+            audioPlayerRepository.setPlaybackSpeed(rewindSpeed)
             
             // Ensure playback is started
             audioPlayerRepository.play()
@@ -42,9 +42,9 @@ class PreviousButtonUseCase @Inject constructor(
             // Start a coroutine to monitor playback and restore normal speed
             slowPlaybackJob = CoroutineScope(Dispatchers.Main).launch {
                 try {
-                    // Calculate how long to play at 0.5x speed
-                    // At 0.5x speed, the rewound segment takes 2x the actual duration
-                    val slowPlaybackDuration = actualRewindAmount * 2L
+                    // Calculate how long to play at the configured speed
+                    // At slower speed, the rewound segment takes longer to play
+                    val slowPlaybackDuration = (actualRewindAmount / rewindSpeed).toLong()
                     
                     // Wait for the rewound segment to finish playing at 0.5x speed
                     delay(slowPlaybackDuration)

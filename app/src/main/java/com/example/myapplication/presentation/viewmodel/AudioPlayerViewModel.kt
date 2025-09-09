@@ -10,12 +10,14 @@ import com.example.myapplication.domain.usecase.PlayPauseAudioUseCase
 import com.example.myapplication.domain.usecase.PreviousButtonUseCase
 import com.example.myapplication.domain.repository.AudioPlayerRepository
 import com.example.myapplication.domain.repository.AudioRepository
+import com.example.myapplication.domain.repository.ConfigurationRepository
 import com.example.myapplication.utils.PermissionHandler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -35,6 +37,7 @@ class AudioPlayerViewModel @Inject constructor(
     private val loadAudioFileUseCase: LoadAudioFileUseCase,
     private val audioPlayerRepository: AudioPlayerRepository,
     private val audioRepository: AudioRepository,
+    private val configurationRepository: ConfigurationRepository,
     private val permissionHandler: PermissionHandler
 ) : ViewModel() {
     
@@ -44,6 +47,19 @@ class AudioPlayerViewModel @Inject constructor(
     init {
         observePlaybackState()
         loadAvailableAudioFiles()
+        initializeDefaultPlaybackSpeed()
+    }
+    
+    private fun initializeDefaultPlaybackSpeed() {
+        viewModelScope.launch {
+            try {
+                val configuration = configurationRepository.getConfiguration().first()
+                audioPlayerRepository.setPlaybackSpeed(configuration.defaultPlaybackSpeed)
+            } catch (e: Exception) {
+
+                // Handle error silently, use default speed
+            }
+        }
     }
     
     private fun observePlaybackState() {
@@ -98,7 +114,10 @@ class AudioPlayerViewModel @Inject constructor(
     fun onPreviousClicked() {
         viewModelScope.launch {
             try {
-                previousButtonUseCase()
+                val configuration = configurationRepository.getConfiguration().first()
+                val rewindTimeMs = configuration.rewindTimeSeconds * 1000L
+                val rewindSpeed = configuration.rewindSpeed
+                previousButtonUseCase(rewindTimeMs, rewindSpeed)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     error = "Previous button error: ${e.message}"
@@ -125,6 +144,11 @@ class AudioPlayerViewModel @Inject constructor(
             
             try {
                 loadAudioFileUseCase(audioFile)
+                
+                // Apply default playback speed from configuration
+                val configuration = configurationRepository.getConfiguration().first()
+                audioPlayerRepository.setPlaybackSpeed(configuration.defaultPlaybackSpeed)
+                
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     showFilePicker = false
@@ -176,6 +200,18 @@ class AudioPlayerViewModel @Inject constructor(
     
     fun onErrorDismissed() {
         _uiState.value = _uiState.value.copy(error = null)
+    }
+    
+    fun onPlaybackSpeedChanged(speed: Float) {
+        viewModelScope.launch {
+            try {
+                audioPlayerRepository.setPlaybackSpeed(speed)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    error = "Failed to change playback speed: ${e.message}"
+                )
+            }
+        }
     }
     
     fun refreshAudioFiles() {

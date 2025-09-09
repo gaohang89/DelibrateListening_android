@@ -8,6 +8,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,6 +26,7 @@ import com.example.myapplication.presentation.viewmodel.AudioPlayerViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioPlayerScreen(
+    onNavigateToSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: AudioPlayerViewModel = hiltViewModel()
 ) {
@@ -37,13 +40,30 @@ fun AudioPlayerScreen(
         }
     }
     
-    Column(
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Audio Player") },
+                actions = {
+                    IconButton(onClick = onNavigateToSettings) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Settings"
+                        )
+                    }
+                }
+            )
+        },
         modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
         // Audio file info section
         AudioFileInfoSection(
             currentAudioFile = uiState.playbackState.currentAudioFile,
@@ -74,17 +94,16 @@ fun AudioPlayerScreen(
         
         Spacer(modifier = Modifier.height(16.dp))
         
-        // Playback speed indicator
-        if (uiState.playbackState.playbackSpeed != 1.0f) {
-            Text(
-                text = "Speed: ${uiState.playbackState.playbackSpeed}x",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        // Playback speed button
+        PlaybackSpeedButton(
+            currentSpeed = uiState.playbackState.playbackSpeed,
+            onSpeedChange = viewModel::onPlaybackSpeedChanged,
+            modifier = Modifier.fillMaxWidth()
+        )
         }
     }
     
-    // File picker dialog
+    // Show file picker dialog
     if (uiState.showFilePicker) {
         AudioFilePickerDialog(
             audioFiles = uiState.availableAudioFiles,
@@ -262,6 +281,35 @@ fun AudioControlButtons(
                 modifier = Modifier.size(24.dp)
             )
         }
+    }
+}
+
+@Composable
+fun PlaybackSpeedButton(
+    currentSpeed: Float,
+    onSpeedChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val speedOptions = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+    
+    OutlinedButton(
+        onClick = {
+            val currentIndex = speedOptions.indexOf(currentSpeed)
+            val nextIndex = (currentIndex + 1) % speedOptions.size
+            onSpeedChange(speedOptions[nextIndex])
+        },
+        modifier = modifier.padding(horizontal = 32.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Speed,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "Speed: ${currentSpeed}x",
+            style = MaterialTheme.typography.bodyMedium
+        )
     }
 }
 
