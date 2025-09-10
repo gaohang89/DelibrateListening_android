@@ -65,37 +65,48 @@ class AIButtonUseCase @Inject constructor(
         useLocalFirst: Boolean = true,
         durationMs: Long = 10000L
     ): Flow<AILearningWorkflowResult> = flow {
+        android.util.Log.d("AIButtonUseCase", "Starting AI learning workflow")
         emit(AILearningWorkflowResult.Started)
         
         try {
             // Step 1: Capture audio snippet
+            android.util.Log.d("AIButtonUseCase", "Starting audio capture")
             emit(AILearningWorkflowResult.CapturingAudio)
             var audioFile: File? = null
             
             audioCaptureService.captureAudioSnippet(exoPlayer, durationMs).collect { captureResult ->
+                android.util.Log.d("AIButtonUseCase", "Audio capture result: $captureResult")
                 when (captureResult) {
                     is com.example.myapplication.data.service.AudioCaptureResult.Success -> {
                         audioFile = captureResult.audioFile
+                        android.util.Log.d("AIButtonUseCase", "Audio captured successfully: ${audioFile?.absolutePath}")
                     }
                     is com.example.myapplication.data.service.AudioCaptureResult.Error -> {
+                        android.util.Log.e("AIButtonUseCase", "Audio capture error: ${captureResult.message}")
                         emit(AILearningWorkflowResult.Error("Audio capture failed: ${captureResult.message}"))
                         return@collect
                     }
-                    else -> { /* Handle other states if needed */ }
+                    else -> { 
+                        android.util.Log.d("AIButtonUseCase", "Audio capture processing: $captureResult")
+                    }
                 }
             }
             
             if (audioFile == null) {
+                android.util.Log.e("AIButtonUseCase", "Audio file is null after capture")
                 emit(AILearningWorkflowResult.Error("Failed to capture audio"))
                 return@flow
             }
             
             // Continue with existing workflow
+            android.util.Log.d("AIButtonUseCase", "Starting workflow with audio file: ${audioFile.absolutePath}")
             executeWorkflowWithAudioFile(audioFile!!, useLocalFirst).collect { result ->
+                android.util.Log.d("AIButtonUseCase", "Workflow result: $result")
                 emit(result)
             }
             
         } catch (e: Exception) {
+            android.util.Log.e("AIButtonUseCase", "Workflow failed with exception", e)
             emit(AILearningWorkflowResult.Error("Workflow failed: ${e.message}", e))
         }
     }

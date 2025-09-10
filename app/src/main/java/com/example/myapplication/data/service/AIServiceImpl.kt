@@ -9,6 +9,15 @@ import com.example.myapplication.data.config.AIConfigLoader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import com.google.gson.Gson
+import com.google.gson.JsonObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -23,9 +32,16 @@ class AIServiceImpl @Inject constructor(
 ) : AIService {
     
     private var currentConfig: AIServiceConfig
+    private val gson = Gson()
+    private val httpClient: OkHttpClient
     
     init {
         currentConfig = aiConfigLoader.loadConfig()
+        httpClient = OkHttpClient.Builder()
+            .connectTimeout(currentConfig.timeoutMs, TimeUnit.MILLISECONDS)
+            .readTimeout(currentConfig.timeoutMs, TimeUnit.MILLISECONDS)
+            .writeTimeout(currentConfig.timeoutMs, TimeUnit.MILLISECONDS)
+            .build()
     }
     private val localPromptTemplates = mapOf(
         "explain" to "Explain this concept: {text}",
@@ -106,27 +122,26 @@ class AIServiceImpl @Inject constructor(
             val config = currentConfig
             emit(AIServiceResult.Processing(0.3f))
             
-            // TODO: Implement actual cloud API integration
-            // This would integrate with services like:
-            // - OpenAI GPT API
-            // - Google Gemini API
-            // - Anthropic Claude API
-            // - Azure OpenAI Service
-            // - AWS Bedrock
+            // Prepare the prompt with context if available
+            val fullPrompt = if (context != null) {
+                "Context: $context\n\nPlease explain this audio content in simple terms: $text"
+            } else {
+                "Please explain this audio content in simple terms: $text"
+            }
             
-            // For now, simulate processing and return a helpful message
-            delay(1000)
-            emit(AIServiceResult.Processing(0.7f))
+            emit(AIServiceResult.Processing(0.5f))
             
-            delay(500)
+            // Make actual API call to OpenAI/DeepSeek
+            val response = withContext(Dispatchers.IO) {
+                makeOpenAIRequest(fullPrompt, config)
+            }
+            
             emit(AIServiceResult.Processing(0.9f))
             
-            // Placeholder response indicating the API key is configured
             emit(AIServiceResult.Success(
-                explanation = "Cloud AI is configured with ${aiConfigLoader.getDefaultProvider()} provider! " +
-                        "Integration is ready for implementation. For now, using local AI processing for: '$text'",
-                confidence = 0.5f,
-                tokensUsed = 0
+                explanation = response.explanation,
+                confidence = 0.85f,
+                tokensUsed = response.tokensUsed
             ))
             
         } catch (e: Exception) {
@@ -245,4 +260,59 @@ class AIServiceImpl @Inject constructor(
     private fun formatPrompt(template: String, text: String): String {
         return template.replace("{text}", text)
     }
+    
+    /**
+     * Makes an actual HTTP request to OpenAI/DeepSeek API
+     */
+    private suspend fun makeOpenAIRequest(prompt: String, config: AIServiceConfig): OpenAIResponse {
+        val requestBody = JsonObject().apply {
+            addProperty("model", config.model)
+            add("messages", gson.toJsonTree(listOf(
+                mapOf("role" to "user", "content" to prompt)
+            )))
+            addProperty("max_tokens", config.maxTokens)
+            addProperty("temperature", config.temperature)
+        }
+        
+        val request = Request.Builder()
+            .url("${config.baseUrl}/chat/completions")
+            .addHeader("Authorization", "Bearer ${config.apiKey}")
+            .addHeader("Content-Type", "application/json")
+            .post(requestBody.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        
+        val response = httpClient.newCall(request).execute()
+        
+        if (!response.isSuccessful) {
+            throw IOException("API request failed: ${response.code} ${response.message}")
+        }
+        
+        val responseBody = response.body?.string() ?: throw IOException("Empty response body")
+        val jsonResponse = gson.fromJson(responseBody, JsonObject::class.java)
+        
+        val choices = jsonResponse.getAsJsonArray("choices")
+        if (choices == null || choices.size() == 0) {
+            throw IOException("No choices in API response")
+        }
+        
+        val message = choices[0].asJsonObject
+            .getAsJsonObject("message")
+            .get("content").asString
+        
+        val usage = jsonResponse.getAsJsonObject("usage")
+        val tokensUsed = usage?.get("total_tokens")?.asInt ?: 0
+        
+        return OpenAIResponse(
+            explanation = message.trim(),
+            tokensUsed = tokensUsed
+        )
+    }
+    
+    /**
+     * Data class for OpenAI API response
+     */
+    private data class OpenAIResponse(
+        val explanation: String,
+        val tokensUsed: Int
+    )
 }

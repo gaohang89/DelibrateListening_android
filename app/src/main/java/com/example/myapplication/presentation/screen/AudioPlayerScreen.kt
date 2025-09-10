@@ -64,15 +64,34 @@ fun AudioPlayerScreen(
         )
     }
     
+    val snackbarHostState = remember { SnackbarHostState() }
+    
     // Show error snackbar
     uiState.error?.let { error ->
         LaunchedEffect(error) {
-            // In a real app, you'd show a snackbar here
+            snackbarHostState.showSnackbar(
+                message = error,
+                duration = SnackbarDuration.Long
+            )
             viewModel.onErrorDismissed()
         }
     }
     
+    // Show success message snackbar
+    if (uiState.showSuccessMessage) {
+        uiState.successMessage?.let { message ->
+            LaunchedEffect(message) {
+                snackbarHostState.showSnackbar(
+                    message = message,
+                    duration = SnackbarDuration.Short
+                )
+                viewModel.onSuccessMessageDismissed()
+            }
+        }
+    }
+    
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Audio Player") },
@@ -140,6 +159,35 @@ fun AudioPlayerScreen(
             onSpeedChange = viewModel::onPlaybackSpeedChanged,
             modifier = Modifier.fillMaxWidth()
         )
+        
+        // AI Processing Status
+        uiState.aiProcessingStatus?.let { status ->
+            Spacer(modifier = Modifier.height(16.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+        }
         }
     }
     
@@ -334,7 +382,11 @@ fun AudioControlButtons(
         
         // AI Learning button
         OutlinedButton(
-            onClick = onAIButtonClick,
+            onClick = {
+                android.util.Log.d("AI_DEBUG", "AI Button UI clicked - enabled: ${!isLoading && !isAIProcessing && isPlaying}")
+                android.util.Log.d("AI_DEBUG", "isLoading: $isLoading, isAIProcessing: $isAIProcessing, isPlaying: $isPlaying")
+                onAIButtonClick()
+            },
             enabled = !isLoading && !isAIProcessing && isPlaying,
             modifier = Modifier
                 .fillMaxWidth(0.8f)

@@ -30,7 +30,10 @@ data class AudioPlayerUiState(
     val error: String? = null,
     val showFilePicker: Boolean = false,
     val isAIProcessing: Boolean = false,
-    val aiResult: String? = null
+    val aiResult: String? = null,
+    val aiProcessingStatus: String? = null,
+    val showSuccessMessage: Boolean = false,
+    val successMessage: String? = null
 )
 
 @HiltViewModel
@@ -168,15 +171,22 @@ class AudioPlayerViewModel @Inject constructor(
     }
     
     fun onAIButtonClicked() {
+        android.util.Log.d("AI_DEBUG", "AI Button clicked - Starting workflow")
         viewModelScope.launch {
             try {
                 val currentState = _uiState.value
                 val playbackState = currentState.playbackState
                 
+                android.util.Log.d("AI_DEBUG", "Current audio playing: ${playbackState.isPlaying}")
+                android.util.Log.d("AI_DEBUG", "Current file: ${playbackState.currentAudioFile?.title}")
+                android.util.Log.d("AI_DEBUG", "Is AI processing: ${currentState.isAIProcessing}")
+                
                 // Only proceed if audio is playing and we have a current file
                 if (!playbackState.isPlaying || playbackState.currentAudioFile == null) {
+                    android.util.Log.d("AI_DEBUG", "Validation failed - audio not playing or no file")
                     _uiState.value = currentState.copy(
-                        error = "Please start playing audio before using AI explanation"
+                        error = "❌ Please start playing audio before using AI explanation",
+                        aiProcessingStatus = null
                     )
                     return@launch
                 }
@@ -185,7 +195,8 @@ class AudioPlayerViewModel @Inject constructor(
                 val exoPlayer = audioPlayerRepository.getExoPlayer()
                 if (exoPlayer == null) {
                     _uiState.value = currentState.copy(
-                        error = "Audio player not available"
+                        error = "❌ Audio player not available",
+                        aiProcessingStatus = null
                     )
                     return@launch
                 }
@@ -193,44 +204,84 @@ class AudioPlayerViewModel @Inject constructor(
                 // Set AI processing state
                 _uiState.value = currentState.copy(
                     isAIProcessing = true,
-                    error = null
+                    error = null,
+                    aiProcessingStatus = "🚀 Starting AI analysis...",
+                    showSuccessMessage = false
                 )
                 
                 // Execute AI workflow
                 aiButtonUseCase.executeAILearningWorkflow(
                     exoPlayer = exoPlayer,
-                    useLocalFirst = true,
+                    useLocalFirst = false, // Use OpenAI since we fixed the config
                     durationMs = 10000L
                 ).collect { result ->
+                    android.util.Log.d("AI_DEBUG", "Received workflow result: $result")
                     when (result) {
                         is AILearningWorkflowResult.Success -> {
+                            android.util.Log.d("AI_DEBUG", "Workflow completed successfully")
                             _uiState.value = _uiState.value.copy(
                                 isAIProcessing = false,
-                                aiResult = "AI Learning Note saved successfully!"
+                                aiResult = "AI Learning Note saved successfully!",
+                                aiProcessingStatus = null,
+                                showSuccessMessage = true,
+                                successMessage = "✅ AI Learning Note created successfully!"
                             )
                         }
                         is AILearningWorkflowResult.Error -> {
+                            android.util.Log.e("AI_DEBUG", "Workflow error: ${result.message}", result.exception)
                             _uiState.value = _uiState.value.copy(
                                 isAIProcessing = false,
-                                error = "AI processing failed: ${result.message}"
+                                error = "❌ AI processing failed: ${result.message}\n\n💡 Debug tip: Check your API key and internet connection",
+                                aiProcessingStatus = null
                             )
                         }
-                        is AILearningWorkflowResult.Started,
-                        is AILearningWorkflowResult.CapturingAudio,
-                        is AILearningWorkflowResult.ProcessingSpeech,
-                        is AILearningWorkflowResult.SpeechProcessed,
-                        is AILearningWorkflowResult.ProcessingAI,
-                        is AILearningWorkflowResult.AIProcessed,
-                        is AILearningWorkflowResult.GeneratingSpeech,
+                        is AILearningWorkflowResult.Started -> {
+                            _uiState.value = _uiState.value.copy(
+                                aiProcessingStatus = "🎯 AI workflow started..."
+                            )
+                        }
+                        is AILearningWorkflowResult.CapturingAudio -> {
+                            _uiState.value = _uiState.value.copy(
+                                aiProcessingStatus = "🎤 Capturing audio..."
+                            )
+                        }
+                        is AILearningWorkflowResult.ProcessingSpeech -> {
+                            _uiState.value = _uiState.value.copy(
+                                aiProcessingStatus = "🗣️ Converting speech to text..."
+                            )
+                        }
+                        is AILearningWorkflowResult.SpeechProcessed -> {
+                            _uiState.value = _uiState.value.copy(
+                                aiProcessingStatus = "📝 Speech processed successfully"
+                            )
+                        }
+                        is AILearningWorkflowResult.ProcessingAI -> {
+                            _uiState.value = _uiState.value.copy(
+                                aiProcessingStatus = "🤖 AI analyzing content..."
+                            )
+                        }
+                        is AILearningWorkflowResult.AIProcessed -> {
+                            _uiState.value = _uiState.value.copy(
+                                aiProcessingStatus = "✨ AI analysis complete"
+                            )
+                        }
+                        is AILearningWorkflowResult.GeneratingSpeech -> {
+                            _uiState.value = _uiState.value.copy(
+                                aiProcessingStatus = "🔊 Generating speech..."
+                            )
+                        }
                         is AILearningWorkflowResult.SavingNote -> {
-                            // Keep processing state, optionally update with progress
+                            _uiState.value = _uiState.value.copy(
+                                aiProcessingStatus = "💾 Saving learning note..."
+                            )
                         }
                     }
                 }
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isAIProcessing = false,
-                    error = "AI button error: ${e.message}"
+                    error = "❌ AI button error: ${e.message}\n\n🔧 Debug: Check logs for detailed error information",
+                    aiProcessingStatus = null
                 )
             }
         }
@@ -298,6 +349,13 @@ class AudioPlayerViewModel @Inject constructor(
     
     fun onErrorDismissed() {
         _uiState.value = _uiState.value.copy(error = null)
+    }
+    
+    fun onSuccessMessageDismissed() {
+        _uiState.value = _uiState.value.copy(
+            showSuccessMessage = false,
+            successMessage = null
+        )
     }
     
     fun onPlaybackSpeedChanged(speed: Float) {
