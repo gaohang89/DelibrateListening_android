@@ -1,7 +1,11 @@
 package com.example.myapplication.data.service
 
+import com.example.myapplication.data.config.AIConfigLoader
+import com.example.myapplication.domain.service.AIProvider
 import com.example.myapplication.domain.service.AIServiceConfig
 import com.example.myapplication.domain.service.AIServiceResult
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
@@ -15,10 +19,29 @@ import org.junit.Assert.*
 class AIServiceImplTest {
     
     private lateinit var aiService: AIServiceImpl
+    private lateinit var mockAIConfigLoader: AIConfigLoader
     
     @Before
     fun setup() {
-        aiService = AIServiceImpl()
+        mockAIConfigLoader = mockk()
+        
+        // Setup default configuration with no cloud configuration
+        val defaultConfig = AIServiceConfig(
+            promptTemplate = "Please explain this in simple terms: {text}",
+            maxTokens = 500,
+            temperature = 0.7f,
+            model = "local",
+            apiKey = null,
+            baseUrl = null,
+            timeoutMs = 30000,
+            retryAttempts = 3,
+            useLocalFirst = true
+        )
+        every { mockAIConfigLoader.loadConfig() } returns defaultConfig
+        every { mockAIConfigLoader.isCloudConfigured() } returns false
+        every { mockAIConfigLoader.getDefaultProvider() } returns AIProvider.LOCAL
+        
+        aiService = AIServiceImpl(mockAIConfigLoader)
     }
     
     @Test
@@ -135,7 +158,7 @@ class AIServiceImplTest {
     }
     
     @Test
-    fun `generateWithCloudAI should return error for unimplemented service`() = runTest {
+    fun `generateWithCloudAI should return error when cloud AI is not configured`() = runTest {
         // Arrange
         val inputText = "test input"
         
@@ -145,8 +168,24 @@ class AIServiceImplTest {
         // Assert
         assertTrue("Should emit processing states", 
             results.any { it is AIServiceResult.Processing })
-        assertTrue("Should emit error for unimplemented service", 
-            results.any { it is AIServiceResult.Error && it.message.contains("not yet implemented") })
+        assertTrue("Should emit error for missing cloud configuration", 
+            results.any { it is AIServiceResult.Error && it.message.contains("Cloud AI not configured") })
+    }
+    
+    @Test
+    fun `generateWithCloudAI should return success when cloud AI is configured`() = runTest {
+        // Arrange
+        val inputText = "test input"
+        every { mockAIConfigLoader.isCloudConfigured() } returns true
+        
+        // Act
+        val results = aiService.generateWithCloudAI(inputText).toList()
+        
+        // Assert
+        assertTrue("Should emit processing states", 
+            results.any { it is AIServiceResult.Processing })
+        assertTrue("Should emit success when cloud AI is configured", 
+            results.any { it is AIServiceResult.Success && it.explanation.contains("Cloud AI is configured") })
     }
     
     @Test
@@ -171,9 +210,18 @@ class AIServiceImplTest {
     }
     
     @Test
-    fun `isCloudAIAvailable should return false for unimplemented service`() {
+    fun `isCloudAIAvailable should return false when cloud AI is not configured`() = runTest {
         // Act & Assert
-        assertFalse("Cloud AI should not be available yet", aiService.isCloudAIAvailable())
+        assertFalse("Cloud AI should not be available without proper configuration", aiService.isCloudAIAvailable())
+    }
+    
+    @Test
+    fun `isCloudAIAvailable should return true when cloud AI is configured`() = runTest {
+        // Arrange
+        every { mockAIConfigLoader.isCloudConfigured() } returns true
+        
+        // Act & Assert
+        assertTrue("Cloud AI should be available when configured", aiService.isCloudAIAvailable())
     }
     
     @Test

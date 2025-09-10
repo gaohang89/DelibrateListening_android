@@ -2,6 +2,7 @@ package com.example.myapplication.di
 
 import android.content.Context
 import androidx.room.Room
+import com.example.myapplication.data.config.AIConfigLoader
 import com.example.myapplication.data.local.database.AppDatabase
 import com.example.myapplication.data.repository.AILearningNotesRepositoryImpl
 import com.example.myapplication.data.service.AIServiceImpl

@@ -60,6 +60,7 @@ class AIButtonUseCaseTest {
         every { testAudioFile.name } returns "test_audio.wav"
         every { testAudioFile.exists() } returns true
         every { testAudioOutputFile.name } returns "test_output.wav"
+        every { testAudioOutputFile.absolutePath } returns "/test/path/test_audio_output.wav"
         every { exoPlayer.currentPosition } returns 30000L
     }
     
@@ -96,7 +97,7 @@ class AIButtonUseCaseTest {
         // Verify all services were called
         coVerify { audioCaptureService.captureAudioSnippet(exoPlayer, 10000L) }
         coVerify { speechToTextService.transcribeAudio(testAudioFile, true) }
-        coVerify { aiService.generateExplanation(testText, useLocalFirst = true) }
+        coVerify { aiService.generateExplanation(testText, null, useLocalFirst = true) }
         coVerify { textToSpeechService.synthesizeSpeech(testExplanation, true, true) }
         coVerify { notesRepository.saveNote(any()) }
     }
@@ -156,7 +157,7 @@ class AIButtonUseCaseTest {
         })
         
         // Verify AI service was not called
-        coVerify(exactly = 0) { aiService.generateExplanation(any(), any()) }
+        coVerify(exactly = 0) { aiService.generateExplanation(any(), any(), any()) }
     }
     
     @Test
@@ -164,7 +165,7 @@ class AIButtonUseCaseTest {
         // Arrange
         setupAudioCaptureSuccess()
         setupSpeechToTextSuccess()
-        coEvery { aiService.generateExplanation(any(), any()) } returns flowOf(
+        coEvery { aiService.generateExplanation(any(), any(), any()) } returns flowOf(
             AIServiceResult.Processing(0.5f),
             AIServiceResult.Error("AI processing failed")
         )
@@ -189,12 +190,12 @@ class AIButtonUseCaseTest {
     }
     
     @Test
-    fun `validateAILearningCapabilities should return true when all services are available`() {
+    fun `validateAILearningCapabilities should return true when all services are available`() = runTest {
         // Arrange
         every { speechToTextService.isLocalRecognitionAvailable() } returns true
         every { speechToTextService.isCloudRecognitionAvailable() } returns true
         every { aiService.isLocalAIAvailable() } returns true
-        every { aiService.isCloudAIAvailable() } returns true
+        coEvery { aiService.isCloudAIAvailable() } returns true
         every { textToSpeechService.isLocalTTSAvailable() } returns true
         every { textToSpeechService.isCloudTTSAvailable() } returns true
         
@@ -205,14 +206,14 @@ class AIButtonUseCaseTest {
         assertTrue("All capabilities should be available", result.first)
         assertNull("Error message should be null", result.second)
     }
-    
+
     @Test
-    fun `validateAILearningCapabilities should return false when speech recognition is unavailable`() {
+    fun `validateAILearningCapabilities should return false when speech recognition is unavailable`() = runTest {
         // Arrange
         every { speechToTextService.isLocalRecognitionAvailable() } returns false
         every { speechToTextService.isCloudRecognitionAvailable() } returns false
         every { aiService.isLocalAIAvailable() } returns true
-        every { aiService.isCloudAIAvailable() } returns true
+        coEvery { aiService.isCloudAIAvailable() } returns true
         every { textToSpeechService.isLocalTTSAvailable() } returns true
         every { textToSpeechService.isCloudTTSAvailable() } returns true
         
@@ -258,6 +259,8 @@ class AIButtonUseCaseTest {
     }
     
     private fun setupAIServiceSuccess() {
+        every { aiService.isLocalAIAvailable() } returns true
+        coEvery { aiService.isCloudAIAvailable() } returns true
         coEvery { aiService.generateExplanation(any<String>(), any(), any()) } returns flowOf(
             AIServiceResult.Processing(0.5f),
             AIServiceResult.Success(
@@ -284,10 +287,11 @@ class AIButtonUseCaseTest {
         return AILearningNote(
             id = "test-id",
             audioFileName = "test_audio.wav",
-            originalText = testText,
-            aiResponse = testExplanation,
             audioTimestamp = 0L,
+            originalText = testText,
             aiPrompt = "Explain this: $testText",
+            aiResponse = testExplanation,
+            audioResponse = testAudioOutputFile.absolutePath,
             createdAt = LocalDateTime.now(),
             tags = listOf("test"),
             isFavorite = false

@@ -74,6 +74,8 @@ class ConfigurationRepositoryImpl @Inject constructor(
         }
     }
     
+
+    
     override suspend fun updateConfiguration(configuration: Configuration): Result<Unit> {
         return try {
             sharedPreferences.edit()

@@ -15,8 +15,8 @@ import com.example.myapplication.data.service.AudioCaptureService
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.onEach
 import java.io.File
 import java.time.LocalDateTime
 import java.util.UUID
@@ -107,9 +107,111 @@ class AIButtonUseCase @Inject constructor(
         audioFile: File,
         useLocalFirst: Boolean = true
     ): Flow<AILearningWorkflowResult> = flow {
-        // Implementation will be added based on existing executeAILearning method
-        emit(AILearningWorkflowResult.ProcessingSpeech)
-        // TODO: Implement workflow steps similar to executeAILearning
+        try {
+            // Step 1: Speech Recognition
+            emit(AILearningWorkflowResult.ProcessingSpeech)
+            
+            var transcribedText = ""
+            speechToTextService.transcribeAudio(audioFile, useLocalFirst)
+                .catch { throwable ->
+                    emit(AILearningWorkflowResult.Error("Speech recognition failed: ${throwable.message}", throwable))
+                    return@catch
+                }
+                .collect { result ->
+                    when (result) {
+                        is SpeechRecognitionResult.Success -> {
+                            transcribedText = result.transcribedText
+                            emit(AILearningWorkflowResult.SpeechProcessed(transcribedText))
+                        }
+                        is SpeechRecognitionResult.Error -> {
+                            emit(AILearningWorkflowResult.Error("Speech recognition error: ${result.message}", result.throwable))
+                            return@collect
+                        }
+                        else -> { /* Handle processing states */ }
+                    }
+                }
+            
+            if (transcribedText.isEmpty()) {
+                emit(AILearningWorkflowResult.Error("No text was transcribed from audio"))
+                return@flow
+            }
+            
+            // Step 2: AI Processing
+            emit(AILearningWorkflowResult.ProcessingAI)
+            
+            var explanation = ""
+            aiService.generateExplanation(transcribedText, null, useLocalFirst)
+                .catch { throwable ->
+                    emit(AILearningWorkflowResult.Error("AI processing failed: ${throwable.message}", throwable))
+                    return@catch
+                }
+                .collect { result ->
+                    when (result) {
+                        is AIServiceResult.Success -> {
+                            explanation = result.explanation
+                            emit(AILearningWorkflowResult.AIProcessed(explanation))
+                        }
+                        is AIServiceResult.Error -> {
+                            emit(AILearningWorkflowResult.Error("AI processing error: ${result.message}", result.throwable))
+                            return@collect
+                        }
+                        else -> { /* Handle processing states */ }
+                    }
+                }
+            
+            if (explanation.isEmpty()) {
+                emit(AILearningWorkflowResult.Error("No explanation was generated"))
+                return@flow
+            }
+            
+            // Step 3: Text-to-Speech
+            emit(AILearningWorkflowResult.GeneratingSpeech)
+            
+            var audioOutputFile: File? = null
+            textToSpeechService.synthesizeSpeech(explanation, useLocalFirst, true)
+                .catch { throwable ->
+                    emit(AILearningWorkflowResult.Error("Text-to-speech failed: ${throwable.message}", throwable))
+                    return@catch
+                }
+                .collect { result ->
+                    when (result) {
+                        is TextToSpeechResult.Success -> {
+                            audioOutputFile = result.audioFile
+                        }
+                        is TextToSpeechResult.Error -> {
+                            emit(AILearningWorkflowResult.Error("Text-to-speech error: ${result.message}", result.throwable))
+                            return@collect
+                        }
+                        else -> { /* Handle processing states */ }
+                    }
+                }
+            
+            // Step 4: Save Note
+            emit(AILearningWorkflowResult.SavingNote)
+            
+            val note = AILearningNote(
+                id = UUID.randomUUID().toString(),
+                audioFileName = audioFile.name,
+                audioTimestamp = 0L,
+                originalText = transcribedText,
+                aiPrompt = "Please explain this in simple terms: $transcribedText",
+                aiResponse = explanation,
+                audioResponse = audioOutputFile?.absolutePath,
+                createdAt = LocalDateTime.now(),
+                tags = emptyList(),
+                isFavorite = false
+            )
+            
+            val saveResult = notesRepository.saveNote(note)
+            if (saveResult.isSuccess) {
+                emit(AILearningWorkflowResult.Success(note))
+            } else {
+                emit(AILearningWorkflowResult.Error("Failed to save note: ${saveResult.exceptionOrNull()?.message}", saveResult.exceptionOrNull()))
+            }
+            
+        } catch (e: Exception) {
+            emit(AILearningWorkflowResult.Error("Workflow failed: ${e.message}", e))
+        }
     }
     
     /**
@@ -270,7 +372,7 @@ class AIButtonUseCase @Inject constructor(
      * 
      * @return Pair of (canExecute, errorMessage)
      */
-    fun validateAILearningCapabilities(): Pair<Boolean, String?> {
+    suspend fun validateAILearningCapabilities(): Pair<Boolean, String?> {
         return when {
             !speechToTextService.isLocalRecognitionAvailable() && !speechToTextService.isCloudRecognitionAvailable() -> {
                 false to "No speech recognition service available"

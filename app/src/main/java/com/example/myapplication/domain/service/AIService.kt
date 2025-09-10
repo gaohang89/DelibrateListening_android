@@ -60,7 +60,7 @@ interface AIService {
      * 
      * @return true if cloud AI is available
      */
-    fun isCloudAIAvailable(): Boolean
+    suspend fun isCloudAIAvailable(): Boolean
     
     /**
      * Sets the AI prompt template for generating explanations.
