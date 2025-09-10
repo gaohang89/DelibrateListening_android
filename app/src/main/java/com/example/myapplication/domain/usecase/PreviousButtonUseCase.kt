@@ -20,10 +20,11 @@ class PreviousButtonUseCase @Inject constructor(
         // Cancel any existing slow playback job
         slowPlaybackJob?.cancel()
         
-        // Get current position
+        // Get current state and remember the original playback speed
         val currentState = audioPlayerRepository.playbackState.first()
         val currentPosition = currentState.currentPosition
         val wasPlaying = currentState.isPlaying
+        val originalPlaybackSpeed = currentState.playbackSpeed // Remember user's selected speed
         
         // Calculate new position (rewind 10 seconds)
         val newPosition = maxOf(0L, currentPosition - rewindDurationMs)
@@ -39,41 +40,36 @@ class PreviousButtonUseCase @Inject constructor(
             // Ensure playback is started
             audioPlayerRepository.play()
             
-            // Start a coroutine to monitor playback and restore normal speed
+            // Start a coroutine to monitor playback and restore original speed
             slowPlaybackJob = CoroutineScope(Dispatchers.Main).launch {
                 try {
                     // Calculate how long to play at the configured speed
                     // At slower speed, the rewound segment takes longer to play
                     val slowPlaybackDuration = (actualRewindAmount / rewindSpeed).toLong()
                     
-                    // Wait for the rewound segment to finish playing at 0.5x speed
+                    // Wait for the rewound segment to finish playing at rewind speed
                     delay(slowPlaybackDuration)
                     
-                    // Resume normal speed
-                    audioPlayerRepository.setPlaybackSpeed(1.0f)
+                    // Restore the user's original playback speed
+                    audioPlayerRepository.setPlaybackSpeed(originalPlaybackSpeed)
                 } catch (e: Exception) {
-                    // If cancelled or error occurs, still try to restore normal speed
+                    // If cancelled or error occurs, still try to restore original speed
                     try {
-                        audioPlayerRepository.setPlaybackSpeed(1.0f)
+                        audioPlayerRepository.setPlaybackSpeed(originalPlaybackSpeed)
                     } catch (restoreException: Exception) {
                         // Log error in real implementation
                     }
                 }
             }
         } else {
-            // If not playing or no actual rewind, just ensure normal speed
-            audioPlayerRepository.setPlaybackSpeed(1.0f)
+            // If not playing or no actual rewind, maintain the original speed
+            // No need to change speed in this case
         }
     }
     
     fun cancelSlowPlayback() {
         slowPlaybackJob?.cancel()
-        CoroutineScope(Dispatchers.Main).launch {
-            try {
-                audioPlayerRepository.setPlaybackSpeed(1.0f)
-            } catch (e: Exception) {
-                // Log error in real implementation
-            }
-        }
+        // Note: When cancelling, we don't restore speed here as it should be handled
+        // by the calling code or the user can manually adjust if needed
     }
 }
