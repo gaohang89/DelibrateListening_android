@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.myapplication.domain.model.AudioFile
 import com.example.myapplication.domain.model.PlaybackState
+import com.example.myapplication.domain.usecase.AIButtonUseCase
+import com.example.myapplication.domain.usecase.AILearningWorkflowResult
 import com.example.myapplication.domain.usecase.LoadAudioFileUseCase
 import com.example.myapplication.domain.usecase.NextButtonUseCase
 import com.example.myapplication.domain.usecase.PlayPauseAudioUseCase
@@ -26,7 +28,9 @@ data class AudioPlayerUiState(
     val availableAudioFiles: List<AudioFile> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
-    val showFilePicker: Boolean = false
+    val showFilePicker: Boolean = false,
+    val isAIProcessing: Boolean = false,
+    val aiResult: String? = null
 )
 
 @HiltViewModel
@@ -35,6 +39,7 @@ class AudioPlayerViewModel @Inject constructor(
     private val previousButtonUseCase: PreviousButtonUseCase,
     private val nextButtonUseCase: NextButtonUseCase,
     private val loadAudioFileUseCase: LoadAudioFileUseCase,
+    private val aiButtonUseCase: AIButtonUseCase,
     private val audioPlayerRepository: AudioPlayerRepository,
     private val audioRepository: AudioRepository,
     private val configurationRepository: ConfigurationRepository,
@@ -157,6 +162,75 @@ class AudioPlayerViewModel @Inject constructor(
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     error = "Next button error: ${e.message}"
+                )
+            }
+        }
+    }
+    
+    fun onAIButtonClicked() {
+        viewModelScope.launch {
+            try {
+                val currentState = _uiState.value
+                val playbackState = currentState.playbackState
+                
+                // Only proceed if audio is playing and we have a current file
+                if (!playbackState.isPlaying || playbackState.currentAudioFile == null) {
+                    _uiState.value = currentState.copy(
+                        error = "Please start playing audio before using AI explanation"
+                    )
+                    return@launch
+                }
+                
+                // Get ExoPlayer instance
+                val exoPlayer = audioPlayerRepository.getExoPlayer()
+                if (exoPlayer == null) {
+                    _uiState.value = currentState.copy(
+                        error = "Audio player not available"
+                    )
+                    return@launch
+                }
+                
+                // Set AI processing state
+                _uiState.value = currentState.copy(
+                    isAIProcessing = true,
+                    error = null
+                )
+                
+                // Execute AI workflow
+                aiButtonUseCase.executeAILearningWorkflow(
+                    exoPlayer = exoPlayer,
+                    useLocalFirst = true,
+                    durationMs = 10000L
+                ).collect { result ->
+                    when (result) {
+                        is AILearningWorkflowResult.Success -> {
+                            _uiState.value = _uiState.value.copy(
+                                isAIProcessing = false,
+                                aiResult = "AI Learning Note saved successfully!"
+                            )
+                        }
+                        is AILearningWorkflowResult.Error -> {
+                            _uiState.value = _uiState.value.copy(
+                                isAIProcessing = false,
+                                error = "AI processing failed: ${result.message}"
+                            )
+                        }
+                        is AILearningWorkflowResult.Started,
+                        is AILearningWorkflowResult.CapturingAudio,
+                        is AILearningWorkflowResult.ProcessingSpeech,
+                        is AILearningWorkflowResult.SpeechProcessed,
+                        is AILearningWorkflowResult.ProcessingAI,
+                        is AILearningWorkflowResult.AIProcessed,
+                        is AILearningWorkflowResult.GeneratingSpeech,
+                        is AILearningWorkflowResult.SavingNote -> {
+                            // Keep processing state, optionally update with progress
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    isAIProcessing = false,
+                    error = "AI button error: ${e.message}"
                 )
             }
         }

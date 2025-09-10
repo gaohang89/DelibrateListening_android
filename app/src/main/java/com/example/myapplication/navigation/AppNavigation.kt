@@ -8,6 +8,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.myapplication.presentation.screen.AudioPlayerScreen
 import com.example.myapplication.presentation.screen.ConfigurationScreen
+import com.example.myapplication.presentation.screen.AILearningNotesScreen
 
 @Composable
 fun AppNavigation(
@@ -24,6 +25,9 @@ fun AppNavigation(
                 onNavigateToSettings = {
                     navController.navigate(Screen.Configuration.route)
                 },
+                onNavigateToNotes = {
+                    navController.navigate(Screen.AILearningNotes.route)
+                },
                 modifier = modifier
             )
         }
@@ -36,10 +40,20 @@ fun AppNavigation(
                 modifier = modifier
             )
         }
+        
+        composable(Screen.AILearningNotes.route) {
+            AILearningNotesScreen(
+                onNavigateBack = {
+                    navController.popBackStack()
+                },
+                modifier = modifier
+            )
+        }
     }
 }
 
 sealed class Screen(val route: String) {
     object AudioPlayer : Screen("audio_player")
     object Configuration : Screen("configuration")
+    object AILearningNotes : Screen("ai_learning_notes")
 }

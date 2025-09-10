@@ -80,9 +80,33 @@ dependencies {
     // Icons
     implementation("androidx.compose.material:material-icons-extended:1.5.4")
     
+    // Network dependencies for AI API calls
+    implementation("com.squareup.retrofit2:retrofit:2.9.0")
+    implementation("com.squareup.retrofit2:converter-gson:2.9.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+    
+    // Room database for local storage
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    kapt("androidx.room:room-compiler:2.6.1")
+    
+    // Speech Recognition and Text-to-Speech
+    implementation("androidx.core:core-ktx:1.12.0")
+    
+    // Audio recording and processing
+    implementation("androidx.media:media:1.7.0")
+    
+    // JSON serialization
+    implementation("com.google.code.gson:gson:2.10.1")
+    
+    // Permissions handling
+    implementation("com.google.accompanist:accompanist-permissions:0.32.0")
+    
     testImplementation(libs.junit)
     testImplementation("org.mockito:mockito-core:5.7.0")
     testImplementation("org.mockito.kotlin:mockito-kotlin:5.2.1")
+    testImplementation("io.mockk:mockk:1.13.8")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
     testImplementation("androidx.arch.core:core-testing:2.2.0")
     

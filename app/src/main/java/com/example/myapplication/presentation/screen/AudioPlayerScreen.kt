@@ -3,13 +3,18 @@ package com.example.myapplication.presentation.screen
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Note
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 @Composable
 fun AudioPlayerScreen(
     onNavigateToSettings: () -> Unit = {},
+    onNavigateToNotes: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: AudioPlayerViewModel = hiltViewModel()
 ) {
@@ -71,6 +77,12 @@ fun AudioPlayerScreen(
             TopAppBar(
                 title = { Text("Audio Player") },
                 actions = {
+                    IconButton(onClick = onNavigateToNotes) {
+                        Icon(
+                            imageVector = Icons.Default.Note,
+                            contentDescription = "AI Learning Notes"
+                        )
+                    }
                     IconButton(onClick = onNavigateToSettings) {
                         Icon(
                             imageVector = Icons.Default.Settings,
@@ -115,6 +127,8 @@ fun AudioPlayerScreen(
             onPlayPauseClick = viewModel::onPlayPauseClicked,
             onPreviousClick = viewModel::onPreviousClicked,
             onNextClick = viewModel::onNextClicked,
+            onAIButtonClick = viewModel::onAIButtonClicked,
+            isAIProcessing = uiState.isAIProcessing,
             modifier = Modifier.fillMaxWidth()
         )
         
@@ -253,59 +267,108 @@ fun AudioControlButtons(
     onPlayPauseClick: () -> Unit,
     onPreviousClick: () -> Unit,
     onNextClick: () -> Unit,
+    onAIButtonClick: () -> Unit,
+    isAIProcessing: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    Column(
         modifier = modifier,
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Previous button
-        FilledIconButton(
-            onClick = onPreviousClick,
-            modifier = Modifier.size(56.dp),
-            enabled = !isLoading
+        // Main control buttons row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Default.SkipPrevious,
-                contentDescription = "Previous (10s back at 0.5x speed)",
-                modifier = Modifier.size(24.dp)
-            )
-        }
-        
-        // Play/Pause button (larger)
-        FilledIconButton(
-            onClick = onPlayPauseClick,
-            modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape),
-            enabled = !isLoading
-        ) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(24.dp),
-                    strokeWidth = 2.dp
-                )
-            } else {
+            // Previous button
+            FilledIconButton(
+                onClick = onPreviousClick,
+                modifier = Modifier.size(56.dp),
+                enabled = !isLoading && !isAIProcessing
+            ) {
                 Icon(
-                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
-                    modifier = Modifier.size(32.dp)
+                    imageVector = Icons.Default.SkipPrevious,
+                    contentDescription = "Previous (10s back at 0.5x speed)",
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            
+            // Play/Pause button (larger)
+            FilledIconButton(
+                onClick = onPlayPauseClick,
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape),
+                enabled = !isLoading && !isAIProcessing
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+            }
+            
+            // Next button
+            FilledIconButton(
+                onClick = onNextClick,
+                modifier = Modifier.size(56.dp),
+                enabled = !isLoading && !isAIProcessing
+            ) {
+                Icon(
+                    imageVector = Icons.Default.SkipNext,
+                    contentDescription = "Next (10s forward)",
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }
         
-        // Next button
-        FilledIconButton(
-            onClick = onNextClick,
-            modifier = Modifier.size(56.dp),
-            enabled = !isLoading
-        ) {
-            Icon(
-                imageVector = Icons.Default.SkipNext,
-                contentDescription = "Next (10s forward)",
-                modifier = Modifier.size(24.dp)
+        Spacer(modifier = Modifier.height(16.dp))
+        
+        // AI Learning button
+        OutlinedButton(
+            onClick = onAIButtonClick,
+            enabled = !isLoading && !isAIProcessing && isPlaying,
+            modifier = Modifier
+                .fillMaxWidth(0.8f)
+                .height(48.dp),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = if (isAIProcessing) 
+                    MaterialTheme.colorScheme.primaryContainer 
+                else 
+                    Color.Transparent
             )
+        ) {
+            if (isAIProcessing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Processing...",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Psychology,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "AI Explain",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
         }
     }
 }

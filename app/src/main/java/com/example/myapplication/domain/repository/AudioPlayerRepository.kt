@@ -58,4 +58,9 @@ interface AudioPlayerRepository {
      * Release all resources
      */
     suspend fun release()
+    
+    /**
+     * Get the ExoPlayer instance for audio capture operations
+     */
+    fun getExoPlayer(): androidx.media3.exoplayer.ExoPlayer?
 }

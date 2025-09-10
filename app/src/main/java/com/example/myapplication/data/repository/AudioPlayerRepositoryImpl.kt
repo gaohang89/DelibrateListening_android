@@ -164,6 +164,8 @@ class AudioPlayerRepositoryImpl @Inject constructor(
         _playbackState.value = PlaybackState()
     }
     
+    override fun getExoPlayer(): ExoPlayer? = exoPlayer
+    
     private fun updatePlaybackState() {
         val player = exoPlayer ?: return
         
