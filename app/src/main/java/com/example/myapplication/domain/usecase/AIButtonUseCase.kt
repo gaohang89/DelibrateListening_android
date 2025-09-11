@@ -31,6 +31,7 @@ sealed class AILearningWorkflowResult {
     object CapturingAudio : AILearningWorkflowResult()
     object ProcessingSpeech : AILearningWorkflowResult()
     data class SpeechProcessed(val text: String) : AILearningWorkflowResult()
+    data class SpeechRecognitionError(val message: String, val isServiceUnavailable: Boolean = false) : AILearningWorkflowResult()
     object ProcessingAI : AILearningWorkflowResult()
     data class AIProcessed(val explanation: String) : AILearningWorkflowResult()
     object GeneratingSpeech : AILearningWorkflowResult()
@@ -125,7 +126,9 @@ class AIButtonUseCase @Inject constructor(
             var transcribedText = ""
             speechToTextService.transcribeAudio(audioFile, useLocalFirst)
                 .catch { throwable ->
-                    emit(AILearningWorkflowResult.Error("Speech recognition failed: ${throwable.message}", throwable))
+                    val isServiceUnavailable = throwable.message?.contains("not available", ignoreCase = true) == true ||
+                                              throwable.message?.contains("unavailable", ignoreCase = true) == true
+                    emit(AILearningWorkflowResult.SpeechRecognitionError("Speech recognition failed: ${throwable.message}", isServiceUnavailable))
                     return@catch
                 }
                 .collect { result ->
@@ -135,7 +138,10 @@ class AIButtonUseCase @Inject constructor(
                             emit(AILearningWorkflowResult.SpeechProcessed(transcribedText))
                         }
                         is SpeechRecognitionResult.Error -> {
-                            emit(AILearningWorkflowResult.Error("Speech recognition error: ${result.message}", result.throwable))
+                            val isServiceUnavailable = result.message.contains("not available", ignoreCase = true) ||
+                                                      result.message.contains("unavailable", ignoreCase = true) ||
+                                                      result.message.contains("service", ignoreCase = true)
+                            emit(AILearningWorkflowResult.SpeechRecognitionError(result.message, isServiceUnavailable))
                             return@collect
                         }
                         else -> { /* Handle processing states */ }

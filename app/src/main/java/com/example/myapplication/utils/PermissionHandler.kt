@@ -18,11 +18,13 @@ class PermissionHandler @Inject constructor(
 ) {
     
     companion object {
-        private val REQUIRED_PERMISSIONS = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        private val AUDIO_FILE_PERMISSIONS = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             arrayOf(Manifest.permission.READ_MEDIA_AUDIO)
         } else {
             arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
+        
+        private val RECORD_AUDIO_PERMISSIONS = arrayOf(Manifest.permission.RECORD_AUDIO)
     }
     
     private var permissionLauncher: ActivityResultLauncher<Array<String>>? = null
@@ -39,9 +41,13 @@ class PermissionHandler @Inject constructor(
     }
     
     fun hasAudioPermissions(): Boolean {
-        return REQUIRED_PERMISSIONS.all { permission ->
+        return AUDIO_FILE_PERMISSIONS.all { permission ->
             ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
         }
+    }
+    
+    fun hasRecordAudioPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     }
     
     fun requestAudioPermissions(onResult: (Boolean) -> Unit) {
@@ -51,16 +57,30 @@ class PermissionHandler @Inject constructor(
         }
         
         onPermissionResult = onResult
-        permissionLauncher?.launch(REQUIRED_PERMISSIONS)
+        permissionLauncher?.launch(AUDIO_FILE_PERMISSIONS)
+    }
+    
+    fun requestRecordAudioPermission(onResult: (Boolean) -> Unit) {
+        if (hasRecordAudioPermission()) {
+            onResult(true)
+            return
+        }
+        
+        onPermissionResult = onResult
+        permissionLauncher?.launch(RECORD_AUDIO_PERMISSIONS)
     }
     
     fun getRequiredPermissions(): Array<String> {
-        return REQUIRED_PERMISSIONS
+        return AUDIO_FILE_PERMISSIONS
     }
     
     fun shouldShowRationale(activity: ComponentActivity): Boolean {
-        return REQUIRED_PERMISSIONS.any { permission ->
+        return AUDIO_FILE_PERMISSIONS.any { permission ->
             activity.shouldShowRequestPermissionRationale(permission)
         }
+    }
+    
+    fun shouldShowRecordAudioRationale(activity: ComponentActivity): Boolean {
+        return activity.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
     }
 }

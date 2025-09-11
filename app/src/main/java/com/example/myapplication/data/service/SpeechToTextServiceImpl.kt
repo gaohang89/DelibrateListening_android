@@ -1,21 +1,30 @@
 package com.example.myapplication.data.service
 
+import android.Manifest
 import android.content.Context
-import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.MediaMetadataRetriever
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.util.Log
+import androidx.core.content.ContextCompat
 import com.example.myapplication.domain.service.SpeechRecognitionConfig
 import com.example.myapplication.domain.service.SpeechRecognitionResult
 import com.example.myapplication.domain.service.SpeechToTextService
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.HttpUrl
+import org.json.JSONObject
 import java.io.File
+import java.util.*
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,202 +37,342 @@ class SpeechToTextServiceImpl @Inject constructor(
     @ApplicationContext private val context: Context
 ) : SpeechToTextService {
     
-    private var speechRecognizer: SpeechRecognizer? = null
     private val config = SpeechRecognitionConfig()
+    
+    /**
+     * Check if RECORD_AUDIO permission is granted
+     */
+    private fun hasRecordAudioPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+    }
     
     override suspend fun transcribeAudio(
         audioFile: File,
         useLocalFirst: Boolean
     ): Flow<SpeechRecognitionResult> = flow {
-        emit(SpeechRecognitionResult.Started)
-        
-        if (useLocalFirst && isLocalRecognitionAvailable()) {
-            transcribeWithLocalRecognition(audioFile).collect { result ->
-                emit(result)
-                // If local recognition fails, try cloud fallback
-                if (result is SpeechRecognitionResult.Error && isCloudRecognitionAvailable()) {
-                    transcribeWithCloudRecognition(audioFile).collect { cloudResult ->
-                        emit(cloudResult)
-                    }
-                }
+        try {
+            if (!hasRecordAudioPermission()) {
+                emit(SpeechRecognitionResult.Error("❌ Record audio permission required for speech recognition"))
+                return@flow
             }
-        } else if (isCloudRecognitionAvailable()) {
-            transcribeWithCloudRecognition(audioFile).collect { result ->
+            
+            if (!isAudioFile(audioFile)) {
+                emit(SpeechRecognitionResult.Error("❌ Invalid audio file format"))
+                return@flow
+            }
+            
+            // Use Baidu API for cloud-based speech recognition
+            transcribeWithBaiduAPI(audioFile).collect { result ->
                 emit(result)
             }
-        } else {
-            emit(SpeechRecognitionResult.Error("No speech recognition service available"))
+            
+        } catch (e: Exception) {
+            emit(SpeechRecognitionResult.Error("❌ Speech recognition failed: ${e.message}", e))
         }
     }
     
-    override suspend fun transcribeWithLocalRecognition(audioFile: File): Flow<SpeechRecognitionResult> = callbackFlow {
+    override suspend fun transcribeWithLocalRecognition(audioFile: File): Flow<SpeechRecognitionResult> = flow {
+        // Use the Baidu API for local recognition as well
+        transcribeWithBaiduAPI(audioFile).collect { result ->
+            emit(result)
+        }
+    }
+    
+    private suspend fun transcribeWithBaiduAPI(audioFile: File): Flow<SpeechRecognitionResult> = flow {
         try {
             // Validate audio file
-            if (!audioFile.exists() || !isAudioFile(audioFile)) {
-                trySend(SpeechRecognitionResult.Error("Invalid audio file"))
-                close()
-                return@callbackFlow
+            if (!audioFile.exists()) {
+                emit(SpeechRecognitionResult.Error("❌ Audio file does not exist"))
+                return@flow
             }
-            
-            trySend(SpeechRecognitionResult.Processing(0.1f))
-            
-            // Initialize speech recognizer
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context)
-            
-            if (speechRecognizer == null) {
-                trySend(SpeechRecognitionResult.Error("Speech recognizer not available"))
-                close()
-                return@callbackFlow
+
+            if (!isAudioFile(audioFile)) {
+                emit(SpeechRecognitionResult.Error("❌ Invalid audio file format"))
+                return@flow
             }
-            
-            // Set up recognition listener
-            speechRecognizer?.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    trySend(SpeechRecognitionResult.Processing(0.2f))
-                }
-                
-                override fun onBeginningOfSpeech() {
-                    trySend(SpeechRecognitionResult.Processing(0.3f))
-                }
-                
-                override fun onRmsChanged(rmsdB: Float) {
-                    // Optional: Update progress based on audio level
-                }
-                
-                override fun onBufferReceived(buffer: ByteArray?) {
-                    trySend(SpeechRecognitionResult.Processing(0.5f))
-                }
-                
-                override fun onEndOfSpeech() {
-                    trySend(SpeechRecognitionResult.Processing(0.8f))
-                }
-                
-                override fun onError(error: Int) {
-                    val errorMessage = when (error) {
-                        SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
-                        SpeechRecognizer.ERROR_CLIENT -> "Client side error"
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Insufficient permissions"
-                        SpeechRecognizer.ERROR_NETWORK -> "Network error"
-                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network timeout"
-                        SpeechRecognizer.ERROR_NO_MATCH -> "No speech input"
-                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Recognition service busy"
-                        SpeechRecognizer.ERROR_SERVER -> "Server error"
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech input"
-                        else -> "Unknown error: $error"
-                    }
-                    trySend(SpeechRecognitionResult.Error(errorMessage))
-                    close()
-                }
-                
-                override fun onResults(results: Bundle?) {
-                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val confidences = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
-                    
-                    if (!matches.isNullOrEmpty()) {
-                        val bestMatch = matches[0]
-                        val confidence = confidences?.getOrNull(0) ?: 1.0f
-                        
-                        if (confidence >= config.confidenceThreshold) {
-                            trySend(SpeechRecognitionResult.Success(bestMatch, confidence))
-                        } else {
-                            trySend(SpeechRecognitionResult.Error("Low confidence recognition: $confidence"))
-                        }
-                    } else {
-                        trySend(SpeechRecognitionResult.Error("No recognition results"))
-                    }
-                    close()
-                }
-                
-                override fun onPartialResults(partialResults: Bundle?) {
-                    if (config.partialResults) {
-                        val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        if (!matches.isNullOrEmpty()) {
-                            trySend(SpeechRecognitionResult.Processing(0.6f))
-                        }
-                    }
-                }
-                
-                override fun onEvent(eventType: Int, params: Bundle?) {
-                    // Handle additional events if needed
-                }
-            })
-            
-            // Create recognition intent
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, config.language)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, config.maxResults)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, config.partialResults)
-                
-                // Note: Android's SpeechRecognizer doesn't directly support file input
-                // In a real implementation, you would need to:
-                // 1. Play the audio file through MediaPlayer
-                // 2. Use the microphone to capture the played audio
-                // 3. Or use a more advanced library that supports file input
-                // For now, we'll simulate this process
+
+            // Check network connectivity
+            if (!isNetworkAvailable()) {
+                emit(SpeechRecognitionResult.Error("❌ No network connection available"))
+                return@flow
             }
-            
-            // Start recognition
-            speechRecognizer?.startListening(intent)
-            
+
+            // Emit processing state
+            emit(SpeechRecognitionResult.Processing(0.1f))
+
+            // Get access token
+            val accessToken = getBaiduAccessToken()
+            if (accessToken == null) {
+                emit(SpeechRecognitionResult.Error("❌ Failed to get access token"))
+                return@flow
+            }
+
+            emit(SpeechRecognitionResult.Processing(0.3f))
+
+            // Read complete WAV file and convert to 16kHz if needed
+            val audioData = withContext(Dispatchers.IO) {
+                val originalData = audioFile.readBytes()
+                convertAudioTo16kHz(originalData)
+            }
+
+            // Check if audio contains actual content (not just silence)
+            val hasAudioContent = checkAudioContent(audioData)
+            if (!hasAudioContent) {
+                emit(SpeechRecognitionResult.Error("❌ Audio file contains no speech content (silence detected)"))
+                return@flow
+            }
+
+            emit(SpeechRecognitionResult.Processing(0.5f))
+
+            emit(SpeechRecognitionResult.Processing(0.7f))
+
+            // Make API request with raw audio data
+            val result = callBaiduSpeechAPI(audioData, accessToken)
+
+            emit(SpeechRecognitionResult.Processing(0.9f))
+
+            if (result != null) {
+                emit(SpeechRecognitionResult.Success(result.first, result.second))
+            } else {
+                emit(SpeechRecognitionResult.Error("❌ Failed to transcribe audio"))
+            }
+
         } catch (e: Exception) {
-            trySend(SpeechRecognitionResult.Error("Recognition setup failed: ${e.message}", e))
-            close()
+            Log.e(TAG, "Baidu API transcription failed", e)
+            emit(SpeechRecognitionResult.Error("❌ Transcription failed: ${e.message}", e))
         }
-        
-        awaitClose {
-            speechRecognizer?.destroy()
-            speechRecognizer = null
+    }
+    
+    /**
+     * Get audio file duration in milliseconds
+     */
+    private fun getAudioDuration(audioFile: File): Long {
+        return try {
+            val retriever = MediaMetadataRetriever()
+            retriever.setDataSource(audioFile.absolutePath)
+            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            retriever.release()
+            duration
+        } catch (e: Exception) {
+            0L
+        }
+    }
+    
+    // This method is no longer needed with the mock implementation
+    // In a real implementation, this would be replaced with actual cloud service calls
+    private suspend fun callCloudSpeechService(audioFile: File): String {
+        return withContext(Dispatchers.IO) {
+            try {
+                // Get access token first
+                val accessToken = getBaiduAccessToken()
+                if (accessToken == null) {
+                    Log.e(TAG, "Failed to get Baidu access token")
+                    return@withContext "Failed to get access token"
+                }
+                
+                // Try with original WAV file first, then fallback to PCM extraction
+                val wavData = audioFile.readBytes()
+                Log.d(TAG, "Using original WAV file, size: ${wavData.size} bytes")
+                
+                // Call Baidu Speech API with WAV format
+                val result = callBaiduSpeechAPI(wavData, accessToken, "wav")
+                if (result != null) {
+                    return@withContext result.first
+                }
+                
+                // Fallback: Extract PCM data from WAV file
+                Log.d(TAG, "WAV format failed, trying PCM extraction...")
+                val pcmData = extractPCMFromWAV(audioFile)
+                Log.d(TAG, "Extracted PCM data size: ${pcmData.size} bytes")
+                
+                // Call Baidu Speech API with PCM format
+                val pcmResult = callBaiduSpeechAPI(pcmData, accessToken, "pcm")
+                pcmResult?.first ?: "Speech recognition failed"
+            } catch (e: Exception) {
+                Log.e(TAG, "Error in cloud speech service", e)
+                "Speech recognition error: ${e.message}"
+            }
         }
     }
     
     override suspend fun transcribeWithCloudRecognition(audioFile: File): Flow<SpeechRecognitionResult> = flow {
-        // Placeholder for cloud-based speech recognition
-        // This would integrate with services like:
-        // - Google Cloud Speech-to-Text
-        // - OpenAI Whisper API
-        // - Azure Speech Services
-        // - Amazon Transcribe
-        
-        emit(SpeechRecognitionResult.Processing(0.1f))
-        
-        try {
-            // Validate audio file
-            if (!audioFile.exists() || !isAudioFile(audioFile)) {
-                emit(SpeechRecognitionResult.Error("Invalid audio file"))
-                return@flow
-            }
-            
-            emit(SpeechRecognitionResult.Processing(0.3f))
-            
-            // Simulate cloud processing delay
-            kotlinx.coroutines.delay(1500)
-            
-            emit(SpeechRecognitionResult.Processing(0.7f))
-            
-            // Simulate more processing
-            kotlinx.coroutines.delay(1000)
-            
-            emit(SpeechRecognitionResult.Processing(0.9f))
-            
-            // TODO: Implement actual cloud API integration
-            // For now, return mock transcribed text for testing
-            val mockTranscribedText = "This is a mock transcription of the audio content for testing purposes."
-            emit(SpeechRecognitionResult.Success(mockTranscribedText, confidence = 0.85f))
-            
-        } catch (e: Exception) {
-            emit(SpeechRecognitionResult.Error("Cloud recognition failed: ${e.message}", e))
+        // Use the Baidu API for cloud recognition
+        transcribeWithBaiduAPI(audioFile).collect { result ->
+            emit(result)
         }
     }
     
     override fun isLocalRecognitionAvailable(): Boolean {
-        return SpeechRecognizer.isRecognitionAvailable(context)
+        return try {
+            // For Baidu API, we consider it available if we have network connectivity
+            isNetworkAvailable()
+        } catch (e: Exception) {
+            false
+        }
     }
     
     override fun isCloudRecognitionAvailable(): Boolean {
-        // TODO: Check if cloud API credentials are configured
-        // For now, return true to enable fallback when local recognition is unavailable
-        return true // Temporary fallback for testing
+        return isNetworkAvailable()
+    }
+
+    private suspend fun getBaiduAccessToken(): String? {
+        return try {
+            withContext(Dispatchers.IO) {
+                val client = OkHttpClient()
+                val url = "https://aip.baidubce.com/oauth/2.0/token?grant_type=client_credentials&client_id=$BAIDU_API_KEY&client_secret=$BAIDU_SECRET_KEY"
+                
+                val request = Request.Builder()
+                    .url(url)
+                    .build()
+
+                val response = client.newCall(request).execute()
+                if (response.isSuccessful) {
+                    val responseBody = response.body?.string()
+                    val json = JSONObject(responseBody ?: "")
+                    json.optString("access_token", "")
+                } else {
+                    Log.e(TAG, "Failed to get access token: ${response.code}")
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error getting access token", e)
+            null
+        }
+    }
+
+    private suspend fun callBaiduSpeechAPI(audioData: ByteArray, accessToken: String, format: String = "wav"): Pair<String, Float>? {
+        return withContext(Dispatchers.IO) {
+            try {
+                val client = OkHttpClient()
+                
+                // Log audio data details for debugging
+                Log.d(TAG, "Sending audio data: size=${audioData.size} bytes")
+                Log.d(TAG, "Audio data sample rate: 16000, channels: 1, format: WAV")
+                
+                // Use the correct Baidu API endpoint - server_api as shown in working demo
+                val url = "https://vop.baidu.com/server_api"
+                Log.d(TAG, "Baidu API URL: $url")
+                
+                // Save extracted audio file immediately after extraction
+                val extractedFile = File(context.cacheDir, "extracted_audio_${System.currentTimeMillis()}.wav")
+                try {
+                    extractedFile.writeBytes(audioData)
+                    Log.d(TAG, "Step 1: Saved extracted audio to ${extractedFile.absolutePath}")
+                    Log.d(TAG, "Step 1: Extracted audio size: ${audioData.size} bytes")
+                    
+                    // Log WAV header bytes for inspection
+                    val headerBytes = audioData.take(44).map { String.format("%02X", it) }.joinToString(" ")
+                    Log.d(TAG, "Step 1: WAV header bytes: $headerBytes")
+                    
+                    // Log some audio data bytes after header
+                    if (audioData.size > 100) {
+                        val audioSample = audioData.drop(44).take(20).map { String.format("%02X", it) }.joinToString(" ")
+                        Log.d(TAG, "Step 1: Audio data sample: $audioSample")
+                    }
+                    
+                    // Check for actual audio content in the file
+                    var nonZeroBytes = 0
+                    for (i in 44 until minOf(1044, audioData.size)) {
+                        if (audioData[i] != 0.toByte()) nonZeroBytes++
+                    }
+                    Log.d(TAG, "Step 1: Extracted file has $nonZeroBytes non-zero audio bytes in first 1000 audio bytes")
+                } catch (e: Exception) {
+                    Log.e(TAG, "Step 1: Failed to save extracted audio file", e)
+                }
+                
+                // Save audio data before API call
+                val preApiFile = File(context.cacheDir, "pre_api_audio_${System.currentTimeMillis()}.wav")
+                try {
+                    preApiFile.writeBytes(audioData)
+                    Log.d(TAG, "Step 2: Saved pre-API audio to ${preApiFile.absolutePath}")
+                } catch (e: Exception) {
+                    Log.e(TAG, "Step 2: Failed to save pre-API audio file", e)
+                }
+                
+                // Base64 encode the audio data as required by Baidu API
+                val base64Audio = android.util.Base64.encodeToString(audioData, android.util.Base64.NO_WRAP)
+                Log.d(TAG, "Base64 encoded audio length: ${base64Audio.length}")
+                Log.d(TAG, "Audio data size: ${audioData.size} bytes")
+                
+                // Create JSON request body - send complete WAV file as in working demo
+                val jsonBody = JSONObject().apply {
+                    put("format", "wav")  // Use wav format since we're sending complete WAV file
+                    put("rate", 16000)  // Must be integer, not string
+                    put("channel", 1)   // Must be integer, not string
+                    put("cuid", "uyahqIxDjI4BgyiThSBywGM7cg0aKc0D")  // Use same cuid as working demo
+                    put("dev_pid", 1737)  // Use 1737 for English - matches working Python test
+                    put("token", accessToken)
+                    put("len", audioData.size)  // Length of complete WAV file in bytes
+                    put("speech", base64Audio)  // Base64 encoded complete WAV file
+                }
+                
+                // Save JSON request body for debugging
+                val jsonFile = File(context.cacheDir, "api_request_${System.currentTimeMillis()}.json")
+                try {
+                    jsonFile.writeText(jsonBody.toString(2))
+                    Log.d(TAG, "Step 3: Saved JSON request to ${jsonFile.absolutePath}")
+                    Log.d(TAG, "Step 3: JSON request size: ${jsonBody.toString().length} characters")
+                } catch (e: Exception) {
+                    Log.e(TAG, "Step 3: Failed to save JSON request", e)
+                }
+                
+                val requestBody = jsonBody.toString().toRequestBody("application/json".toMediaType())
+                
+                val request = Request.Builder()
+                    .url(url)
+                    .post(requestBody)
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Accept", "application/json")
+                    .build()
+                
+                val response = client.newCall(request).execute()
+                val responseBody = response.body?.string() ?: ""
+                
+                Log.d(TAG, "Baidu API response: $responseBody")
+                
+                if (!response.isSuccessful) {
+                    Log.e(TAG, "Baidu API HTTP error: ${response.code} - $responseBody")
+                    return@withContext null
+                }
+                
+                val jsonResponse = JSONObject(responseBody)
+                if (jsonResponse.has("err_no") && jsonResponse.getInt("err_no") == 0) {
+                    val result = jsonResponse.optJSONArray("result")?.getString(0) ?: ""
+                    Log.d(TAG, "Recognition successful: $result")
+                    Pair(result, 1.0f) // Default confidence
+                } else {
+                    val errorNo = jsonResponse.optInt("err_no", -1)
+                    val errorMsg = jsonResponse.optString("err_msg", "Unknown error")
+                    Log.e(TAG, "Baidu API recognition error: err_no=$errorNo, err_msg=$errorMsg")
+                    null
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error calling Baidu Speech API", e)
+                null
+            }
+        }
+    }
+
+    private fun isNetworkAvailable(): Boolean {
+        val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val network = connectivityManager.activeNetwork ?: return false
+            val networkCapabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
+            networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } else {
+            @Suppress("DEPRECATION")
+            val activeNetworkInfo = connectivityManager.activeNetworkInfo
+            @Suppress("DEPRECATION")
+            activeNetworkInfo?.isConnected == true
+        }
+    }
+
+    private fun getDeviceId(): String {
+        return UUID.randomUUID().toString()
     }
     
     /**
@@ -239,5 +388,227 @@ class SpeechToTextServiceImpl @Inject constructor(
         } catch (e: Exception) {
             false
         }
+    }
+
+    private fun extractPCMFromWAV(file: File): ByteArray {
+        val allBytes = file.readBytes()
+        
+        // WAV header is typically 44 bytes
+        // Check if it's a valid WAV file by looking for "RIFF" and "WAVE" markers
+        if (allBytes.size < 44) {
+            Log.w(TAG, "File too small to be a valid WAV file, returning as-is")
+            return allBytes
+        }
+        
+        // Check for RIFF header
+        val riffHeader = String(allBytes.sliceArray(0..3))
+        val waveHeader = String(allBytes.sliceArray(8..11))
+        
+        if (riffHeader != "RIFF" || waveHeader != "WAVE") {
+            Log.w(TAG, "Not a valid WAV file, returning as-is")
+            return allBytes
+        }
+        
+        // Find the "data" chunk
+        var dataOffset = 12
+        while (dataOffset < allBytes.size - 8) {
+            val chunkId = String(allBytes.sliceArray(dataOffset..dataOffset + 3))
+            val chunkSize = ByteArray(4)
+            System.arraycopy(allBytes, dataOffset + 4, chunkSize, 0, 4)
+            val size = java.nio.ByteBuffer.wrap(chunkSize).order(java.nio.ByteOrder.LITTLE_ENDIAN).int
+            
+            if (chunkId == "data") {
+                // Found data chunk, return PCM data
+                val pcmStart = dataOffset + 8
+                val pcmData = allBytes.sliceArray(pcmStart until pcmStart + size)
+                Log.d(TAG, "Extracting PCM data from offset $pcmStart, size: $size bytes")
+                
+                // Check if audio data contains actual sound (not just silence)
+                val hasAudioContent = checkAudioContent(pcmData)
+                Log.d(TAG, "Audio content validation: hasContent=$hasAudioContent")
+                
+                return pcmData
+            }
+            
+            dataOffset += 8 + size
+        }
+        
+        Log.w(TAG, "No data chunk found in WAV file, returning as-is")
+        return allBytes
+    }
+    
+    private fun checkAudioContent(pcmData: ByteArray): Boolean {
+        if (pcmData.size < 100) return false
+        
+        // Skip WAV header (44 bytes) and check actual audio data
+        val audioStart = if (pcmData.size > 44 && 
+            pcmData[0] == 'R'.code.toByte() && 
+            pcmData[1] == 'I'.code.toByte() && 
+            pcmData[2] == 'F'.code.toByte() && 
+            pcmData[3] == 'F'.code.toByte()) {
+            44 // Skip WAV header
+        } else {
+            0 // Raw PCM data
+        }
+        
+        // Check for non-zero audio content
+        var nonZeroSamples = 0
+        val samplesToCheck = minOf(1000, (pcmData.size - audioStart) / 2)
+        
+        for (i in 0 until samplesToCheck) {
+            val sampleIndex = audioStart + i * 2
+            if (sampleIndex + 1 < pcmData.size) {
+                val sample = ((pcmData[sampleIndex + 1].toInt() shl 8) or (pcmData[sampleIndex].toInt() and 0xFF)).toShort()
+                if (kotlin.math.abs(sample.toInt()) > 100) { // Threshold for non-silence
+                    nonZeroSamples++
+                }
+            }
+        }
+        
+        val nonSilenceRatio = nonZeroSamples.toFloat() / samplesToCheck
+        Log.d(TAG, "Audio content check: $nonZeroSamples/$samplesToCheck non-zero samples (${(nonSilenceRatio * 100).toInt()}%)")
+        
+        return nonSilenceRatio > 0.01f // At least 1% non-silence
+    }
+    
+    /**
+     * Convert audio to 16kHz mono sample rate if needed
+     */
+    private fun convertAudioTo16kHz(wavData: ByteArray): ByteArray {
+        if (wavData.size < 44) {
+            Log.w(TAG, "Audio data too small to contain WAV header")
+            return wavData
+        }
+        
+        // Check if it's a valid WAV file
+        if (wavData[0] != 'R'.code.toByte() || wavData[1] != 'I'.code.toByte() || 
+            wavData[2] != 'F'.code.toByte() || wavData[3] != 'F'.code.toByte()) {
+            Log.w(TAG, "Not a valid WAV file")
+            return wavData
+        }
+        
+        // Extract channels from WAV header (bytes 22-23, little endian)
+        val originalChannels = ((wavData[23].toInt() and 0xFF) shl 8) or
+                              (wavData[22].toInt() and 0xFF)
+        
+        // Extract sample rate from WAV header (bytes 24-27, little endian)
+        val originalSampleRate = ((wavData[27].toInt() and 0xFF) shl 24) or
+                                ((wavData[26].toInt() and 0xFF) shl 16) or
+                                ((wavData[25].toInt() and 0xFF) shl 8) or
+                                (wavData[24].toInt() and 0xFF)
+        
+        Log.d(TAG, "Original audio: $originalSampleRate Hz, $originalChannels channels")
+        
+        // If already 16kHz mono, return as is
+        if (originalSampleRate == 16000 && originalChannels == 1) {
+            Log.d(TAG, "Audio already at 16kHz mono, no conversion needed")
+            return wavData
+        }
+        
+        // Extract audio data (skip 44-byte header)
+        val audioDataStart = 44
+        val originalAudioData = wavData.sliceArray(audioDataStart until wavData.size)
+        
+        // Calculate downsample ratio
+        val downsampleRatio = originalSampleRate / 16000
+        if (downsampleRatio <= 0) {
+            Log.w(TAG, "Cannot downsample from $originalSampleRate to 16000 Hz")
+            return wavData
+        }
+        
+        Log.d(TAG, "Converting: $originalSampleRate Hz -> 16kHz, $originalChannels channels -> mono, downsample ratio: $downsampleRatio")
+        
+        // Process audio data: downsample and convert to mono
+        val downsampledData = mutableListOf<Byte>()
+        val bytesPerSample = 2 // 16-bit
+        val bytesPerFrame = originalChannels * bytesPerSample
+        
+        var i = 0
+        while (i < originalAudioData.size - bytesPerFrame + 1) {
+            // Convert stereo to mono by averaging channels (if stereo)
+            val sample = if (originalChannels == 2) {
+                // Read left and right channels (16-bit little endian)
+                val leftSample = ((originalAudioData[i + 1].toInt() and 0xFF) shl 8) or
+                               (originalAudioData[i].toInt() and 0xFF)
+                val rightSample = ((originalAudioData[i + 3].toInt() and 0xFF) shl 8) or
+                                (originalAudioData[i + 2].toInt() and 0xFF)
+                
+                // Convert to signed 16-bit
+                val leftSigned = if (leftSample > 32767) leftSample - 65536 else leftSample
+                val rightSigned = if (rightSample > 32767) rightSample - 65536 else rightSample
+                
+                // Average the channels
+                (leftSigned + rightSigned) / 2
+            } else {
+                // Mono: just read the sample
+                val sample = ((originalAudioData[i + 1].toInt() and 0xFF) shl 8) or
+                           (originalAudioData[i].toInt() and 0xFF)
+                if (sample > 32767) sample - 65536 else sample
+            }
+            
+            // Convert back to unsigned 16-bit and store as little endian
+            val unsignedSample = if (sample < 0) sample + 65536 else sample
+            downsampledData.add((unsignedSample and 0xFF).toByte())
+            downsampledData.add(((unsignedSample shr 8) and 0xFF).toByte())
+            
+            // Skip samples according to downsample ratio
+            i += downsampleRatio * bytesPerFrame
+        }
+        
+        val newAudioData = downsampledData.toByteArray()
+        Log.d(TAG, "Converted audio: ${originalAudioData.size} -> ${newAudioData.size} bytes")
+        
+        // Create new WAV header with 16kHz mono
+        val newWavData = ByteArray(44 + newAudioData.size)
+        
+        // Copy original header
+        System.arraycopy(wavData, 0, newWavData, 0, 44)
+        
+        // Update channels to mono (bytes 22-23)
+        newWavData[22] = 1 // 1 channel (mono)
+        newWavData[23] = 0
+        
+        // Update sample rate in header (bytes 24-27)
+        newWavData[24] = (16000 and 0xFF).toByte()
+        newWavData[25] = ((16000 shr 8) and 0xFF).toByte()
+        newWavData[26] = ((16000 shr 16) and 0xFF).toByte()
+        newWavData[27] = ((16000 shr 24) and 0xFF).toByte()
+        
+        // Update byte rate (sample rate * channels * bytes per sample) - bytes 28-31
+        val byteRate = 16000 * 1 * 2 // 16kHz, mono, 16-bit
+        newWavData[28] = (byteRate and 0xFF).toByte()
+        newWavData[29] = ((byteRate shr 8) and 0xFF).toByte()
+        newWavData[30] = ((byteRate shr 16) and 0xFF).toByte()
+        newWavData[31] = ((byteRate shr 24) and 0xFF).toByte()
+        
+        // Update block align (channels * bytes per sample) - bytes 32-33
+        val blockAlign = 1 * 2 // mono, 16-bit
+        newWavData[32] = (blockAlign and 0xFF).toByte()
+        newWavData[33] = ((blockAlign shr 8) and 0xFF).toByte()
+        
+        // Update file size in header (bytes 4-7)
+        val newFileSize = 36 + newAudioData.size
+        newWavData[4] = (newFileSize and 0xFF).toByte()
+        newWavData[5] = ((newFileSize shr 8) and 0xFF).toByte()
+        newWavData[6] = ((newFileSize shr 16) and 0xFF).toByte()
+        newWavData[7] = ((newFileSize shr 24) and 0xFF).toByte()
+        
+        // Update data chunk size (bytes 40-43)
+        newWavData[40] = (newAudioData.size and 0xFF).toByte()
+        newWavData[41] = ((newAudioData.size shr 8) and 0xFF).toByte()
+        newWavData[42] = ((newAudioData.size shr 16) and 0xFF).toByte()
+        newWavData[43] = ((newAudioData.size shr 24) and 0xFF).toByte()
+        
+        // Copy converted audio data
+        System.arraycopy(newAudioData, 0, newWavData, 44, newAudioData.size)
+        
+        Log.d(TAG, "Successfully converted audio to 16kHz mono: ${newWavData.size} bytes")
+        return newWavData
+    }
+
+    companion object {
+        private const val TAG = "SpeechToTextService"
+        private const val BAIDU_API_KEY = "pBOcyTj3UTbsY7ByM6nAQ9I1"
+        private const val BAIDU_SECRET_KEY = "8O8Nmw1ZNeSEJLgDP4yYNUw15MwymQBp"
     }
 }

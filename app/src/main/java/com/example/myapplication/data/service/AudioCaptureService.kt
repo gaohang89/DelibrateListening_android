@@ -27,7 +27,7 @@ class AudioCaptureService @Inject constructor(
 ) {
     
     companion object {
-        private const val SAMPLE_RATE = 44100
+        private const val SAMPLE_RATE = 16000  // Changed to 16kHz for better speech recognition compatibility
         private const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
         private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
         private const val DEFAULT_DURATION_MS = 10000L // 10 seconds
@@ -48,6 +48,9 @@ class AudioCaptureService @Inject constructor(
         afterCurrentMs: Long = 7000L
     ): Flow<AudioCaptureResult> = flow {
         emit(AudioCaptureResult.Started)
+        
+        // Test WAV header creation for debugging
+        testWavHeaderCreation()
         
         try {
             // Get current position on main thread (ExoPlayer requirement)
@@ -146,6 +149,39 @@ class AudioCaptureService @Inject constructor(
     }
     
     /**
+     * Create WAV header for recorded audio data.
+     */
+    private fun createWavHeader(dataSize: Int, sampleRate: Int = SAMPLE_RATE, channels: Int = 1): ByteArray {
+        val bitsPerSample = 16
+        val bytesPerSample = bitsPerSample / 8
+        val frameSize = channels * bytesPerSample
+        val fileSize = 36 + dataSize
+        
+        android.util.Log.d("AudioCapture", "Creating WAV header: dataSize=$dataSize, fileSize=$fileSize, sampleRate=$sampleRate, channels=$channels")
+        
+        val header = ByteArray(44)
+        var offset = 0
+        
+        // WAV header
+        "RIFF".toByteArray().copyInto(header, offset); offset += 4
+        writeInt32LE(header, offset, fileSize); offset += 4
+        "WAVE".toByteArray().copyInto(header, offset); offset += 4
+        "fmt ".toByteArray().copyInto(header, offset); offset += 4
+        writeInt32LE(header, offset, 16); offset += 4 // PCM format chunk size
+        writeInt16LE(header, offset, 1); offset += 2 // PCM format
+        writeInt16LE(header, offset, channels); offset += 2
+        writeInt32LE(header, offset, sampleRate); offset += 4
+        writeInt32LE(header, offset, sampleRate * frameSize); offset += 4 // Byte rate
+        writeInt16LE(header, offset, frameSize); offset += 2 // Block align
+        writeInt16LE(header, offset, bitsPerSample); offset += 2
+        "data".toByteArray().copyInto(header, offset); offset += 4
+        writeInt32LE(header, offset, dataSize); offset += 4
+        
+        android.util.Log.d("AudioCapture", "WAV header created: ${header.take(44).joinToString(" ") { "%02x".format(it) }}")
+        return header
+    }
+    
+    /**
      * Record live audio from microphone.
      * Useful for capturing external audio or user speech.
      */
@@ -191,31 +227,362 @@ class AudioCaptureService @Inject constructor(
         outputFile: File
     ): Boolean = withContext(Dispatchers.IO) {
         try {
-            android.util.Log.d("AudioCapture", "Starting audio extraction: startMs=$startMs, endMs=$endMs")
+            android.util.Log.d("AudioCapture", "Starting audio extraction from ExoPlayer: startMs=$startMs, endMs=$endMs")
             
-            // For this implementation, we'll create a mock audio file
-            // In a real implementation, you would:
-            // 1. Access the audio decoder from ExoPlayer
-            // 2. Extract raw audio data for the specified time range
-            // 3. Write the audio data to the output file
+            val durationMs = endMs - startMs
             
-            // Create a mock audio file with some content
-            outputFile.createNewFile()
+            // Get the current media source from ExoPlayer
+            val mediaItem = withContext(Dispatchers.Main) {
+                exoPlayer.currentMediaItem
+            }
             
-            // Write some mock audio data (WAV header + silence)
-            val mockAudioData = createMockWavFile(endMs - startMs)
-            outputFile.writeBytes(mockAudioData)
+            if (mediaItem?.localConfiguration?.uri != null) {
+                val uriString = mediaItem.localConfiguration!!.uri.toString()
+                android.util.Log.d("AudioCapture", "Attempting to extract from URI: $uriString")
+                
+                // Try different approaches for different URI schemes
+                val success = when {
+                    uriString.startsWith("file://") -> {
+                        // Local file - use MediaExtractor
+                        val filePath = mediaItem.localConfiguration!!.uri.path
+                        if (filePath != null && File(filePath).exists()) {
+                            extractAudioUsingMediaExtractor(filePath, startMs, endMs, outputFile)
+                        } else {
+                            android.util.Log.w("AudioCapture", "Local file not found: $filePath")
+                            false
+                        }
+                    }
+                    uriString.startsWith("content://") -> {
+                        // Content URI - try MediaExtractor with URI
+                        extractAudioUsingMediaExtractor(uriString, startMs, endMs, outputFile)
+                    }
+                    uriString.startsWith("http") -> {
+                        // Network stream - try MediaExtractor with URL
+                        extractAudioUsingMediaExtractor(uriString, startMs, endMs, outputFile)
+                    }
+                    else -> {
+                        android.util.Log.w("AudioCapture", "Unsupported URI scheme: $uriString")
+                        false
+                    }
+                }
+                
+                if (success) {
+                    android.util.Log.d("AudioCapture", "Audio extracted from media: ${outputFile.absolutePath}, size: ${outputFile.length()} bytes")
+                    return@withContext true
+                } else {
+                    android.util.Log.w("AudioCapture", "MediaExtractor failed, trying alternative approach")
+                }
+            }
             
-            android.util.Log.d("AudioCapture", "Mock audio file created: ${outputFile.absolutePath}, size: ${outputFile.length()} bytes")
+            // Log the failure reason for debugging
+            android.util.Log.w("AudioCapture", "MediaExtractor failed for all URI schemes")
             
-            // Simulate processing time
-            kotlinx.coroutines.delay(500)
+            // Final fallback: Record from microphone for the duration
+            android.util.Log.w("AudioCapture", "Using microphone fallback - please speak during audio capture")
+            val success = recordAudioToFile(outputFile, durationMs) { progress ->
+                android.util.Log.v("AudioCapture", "Recording progress: ${(progress * 100).toInt()}%")
+            }
             
-            // Return true since we successfully created a mock file
-            true
+            if (success && outputFile.exists() && outputFile.length() > 44) {
+                android.util.Log.d("AudioCapture", "Microphone audio recorded: ${outputFile.absolutePath}, size: ${outputFile.length()} bytes")
+                true
+            } else {
+                android.util.Log.e("AudioCapture", "Failed to create audio file")
+                false
+            }
             
         } catch (e: Exception) {
             android.util.Log.e("AudioCapture", "Audio extraction failed", e)
+            false
+        }
+    }
+    
+    /**
+     * Normalize audio volume to boost quiet audio
+     */
+    private fun normalizeAudioVolume(audioData: ByteArray): ByteArray {
+        if (audioData.size < 2) return audioData
+        
+        // Convert byte array to 16-bit samples
+        val samples = ShortArray(audioData.size / 2)
+        for (i in samples.indices) {
+            val byteIndex = i * 2
+            samples[i] = ((audioData[byteIndex + 1].toInt() shl 8) or (audioData[byteIndex].toInt() and 0xFF)).toShort()
+        }
+        
+        // Find peak amplitude
+        var maxAmplitude = 0
+        for (sample in samples) {
+            val amplitude = kotlin.math.abs(sample.toInt())
+            if (amplitude > maxAmplitude) {
+                maxAmplitude = amplitude
+            }
+        }
+        
+        android.util.Log.d("AudioCapture", "Original peak amplitude: $maxAmplitude")
+        
+        // If audio is too quiet, boost it
+        if (maxAmplitude > 0 && maxAmplitude < 8000) { // Boost if peak is less than ~25% of max
+            val boostFactor = kotlin.math.min(4.0, 8000.0 / maxAmplitude) // Max 4x boost
+            android.util.Log.d("AudioCapture", "Applying volume boost factor: $boostFactor")
+            
+            for (i in samples.indices) {
+                val boosted = (samples[i] * boostFactor).toInt()
+                samples[i] = kotlin.math.max(-32768, kotlin.math.min(32767, boosted)).toShort()
+            }
+        }
+        
+        // Convert back to byte array
+        val normalizedData = ByteArray(audioData.size)
+        for (i in samples.indices) {
+            val byteIndex = i * 2
+            normalizedData[byteIndex] = (samples[i].toInt() and 0xFF).toByte()
+            normalizedData[byteIndex + 1] = ((samples[i].toInt() shr 8) and 0xFF).toByte()
+        }
+        
+        return normalizedData
+    }
+    
+    /**
+     * Extract audio using MediaExtractor from media file
+     */
+    private suspend fun extractAudioUsingMediaExtractor(
+        mediaPath: String,
+        startMs: Long,
+        endMs: Long,
+        outputFile: File
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            android.util.Log.d("AudioCapture", "Attempting MediaExtractor for: $mediaPath")
+            
+            val extractor = android.media.MediaExtractor()
+            extractor.setDataSource(mediaPath)
+            
+            // Find audio track
+            var audioTrackIndex = -1
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(android.media.MediaFormat.KEY_MIME) ?: ""
+                if (mime.startsWith("audio/")) {
+                    audioTrackIndex = i
+                    android.util.Log.d("AudioCapture", "Found audio track $i: $mime")
+                    break
+                }
+            }
+            
+            if (audioTrackIndex == -1) {
+                android.util.Log.w("AudioCapture", "No audio track found in media file")
+                extractor.release()
+                return@withContext false
+            }
+            
+            extractor.selectTrack(audioTrackIndex)
+            val format = extractor.getTrackFormat(audioTrackIndex)
+            
+            // Get the actual sample rate from the media format
+            val actualSampleRate = format.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+            val actualChannelCount = format.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+            android.util.Log.d("AudioCapture", "Source audio format - Sample Rate: $actualSampleRate Hz, Channels: $actualChannelCount")
+            
+            // Seek to start position
+            extractor.seekTo(startMs * 1000, android.media.MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            
+            // Create audio decoder
+            val mime = format.getString(android.media.MediaFormat.KEY_MIME) ?: ""
+            val decoder = android.media.MediaCodec.createDecoderByType(mime)
+            decoder.configure(format, null, null, 0)
+            decoder.start()
+            
+            val inputBuffers = decoder.inputBuffers
+            val outputBuffers = decoder.outputBuffers
+            val bufferInfo = android.media.MediaCodec.BufferInfo()
+            
+            val audioData = mutableListOf<ByteArray>()
+            var totalSamples = 0
+            val endTimeUs = endMs * 1000
+            
+            var inputEOS = false
+            var outputEOS = false
+            
+            while (!outputEOS) {
+                // Feed input
+                if (!inputEOS) {
+                    val inputBufferIndex = decoder.dequeueInputBuffer(0)
+                    if (inputBufferIndex >= 0) {
+                        val inputBuffer = inputBuffers[inputBufferIndex]
+                        val sampleSize = extractor.readSampleData(inputBuffer, 0)
+                        
+                        if (sampleSize < 0 || extractor.sampleTime > endTimeUs) {
+                            decoder.queueInputBuffer(inputBufferIndex, 0, 0, 0, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputEOS = true
+                        } else {
+                            decoder.queueInputBuffer(inputBufferIndex, 0, sampleSize, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                
+                // Get output
+                val outputBufferIndex = decoder.dequeueOutputBuffer(bufferInfo, 0)
+                if (outputBufferIndex >= 0) {
+                    val outputBuffer = outputBuffers[outputBufferIndex]
+                    
+                    if (bufferInfo.size > 0) {
+                        // Position the buffer correctly
+                        outputBuffer.position(bufferInfo.offset)
+                        outputBuffer.limit(bufferInfo.offset + bufferInfo.size)
+                        
+                        val chunk = ByteArray(bufferInfo.size)
+                        outputBuffer.get(chunk)
+                        audioData.add(chunk)
+                        totalSamples += bufferInfo.size / 2 // 16-bit samples
+                        
+                        android.util.Log.v("AudioCapture", "Decoded chunk: ${bufferInfo.size} bytes, first few bytes: ${chunk.take(8).joinToString(" ") { "%02x".format(it) }}")
+                    }
+                    
+                    decoder.releaseOutputBuffer(outputBufferIndex, false)
+                    
+                    if ((bufferInfo.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        outputEOS = true
+                    }
+                } else if (outputBufferIndex == android.media.MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
+                    // Update output buffers reference
+                    // Note: This is deprecated but still needed for older API levels
+                } else if (outputBufferIndex == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    val newFormat = decoder.outputFormat
+                    android.util.Log.d("AudioCapture", "Decoder output format changed: $newFormat")
+                }
+            }
+            
+            decoder.stop()
+            decoder.release()
+            extractor.release()
+            
+            if (audioData.isEmpty()) {
+                android.util.Log.w("AudioCapture", "No audio data extracted")
+                return@withContext false
+            }
+            
+            // Combine all audio chunks
+            val totalSize = audioData.sumOf { it.size }
+            val combinedAudio = ByteArray(totalSize)
+            var offset = 0
+            for (chunk in audioData) {
+                System.arraycopy(chunk, 0, combinedAudio, offset, chunk.size)
+                offset += chunk.size
+            }
+
+            // Normalize audio volume (boost quiet audio)
+            val normalizedAudio = normalizeAudioVolume(combinedAudio)
+            android.util.Log.d("AudioCapture", "Audio normalization completed. Original size: ${combinedAudio.size}, Normalized size: ${normalizedAudio.size}")
+
+            // Create WAV file with correct sample rate
+            val header = createWavHeader(normalizedAudio.size, actualSampleRate, actualChannelCount)
+            android.util.Log.d("AudioCapture", "Writing WAV file to: ${outputFile.absolutePath}")
+            android.util.Log.d("AudioCapture", "Header size: ${header.size}, Audio data size: ${normalizedAudio.size}")
+            
+            FileOutputStream(outputFile).use { fileOutputStream ->
+                fileOutputStream.write(header)
+                fileOutputStream.write(normalizedAudio)
+                fileOutputStream.flush()
+                fileOutputStream.getFD().sync() // Force sync to disk
+            }
+            
+            // Small delay to ensure file is fully written
+            kotlinx.coroutines.delay(100)
+            
+            // Verify the file was written correctly
+            val writtenBytes = outputFile.readBytes()
+            android.util.Log.d("AudioCapture", "File written successfully. Total size: ${writtenBytes.size}")
+            android.util.Log.d("AudioCapture", "First 44 bytes (header): ${writtenBytes.take(44).joinToString(" ") { "%02x".format(it) }}")
+            android.util.Log.d("AudioCapture", "Audio data sample: ${writtenBytes.drop(44).take(8).joinToString(" ") { "%02x".format(it) }}")
+            
+            // Create debug copy for analysis
+            createDebugCopy(outputFile)
+            
+            android.util.Log.d("AudioCapture", "Successfully extracted ${normalizedAudio.size} bytes of normalized audio data")
+            true
+            
+        } catch (e: Exception) {
+            android.util.Log.e("AudioCapture", "MediaExtractor failed", e)
+            false
+        }
+    }
+    
+    /**
+     * Test WAV header creation - for debugging purposes
+     */
+    fun testWavHeaderCreation() {
+        android.util.Log.d("AudioCapture", "Testing WAV header creation...")
+        
+        // Create a small test audio data (1000 bytes)
+        val testAudioData = ByteArray(1000) { (it % 256).toByte() }
+        val header = createWavHeader(testAudioData.size)
+        
+        android.util.Log.d("AudioCapture", "Test header created: ${header.joinToString(" ") { "%02x".format(it) }}")
+        
+        // Create a test file
+        val testFile = File(context.cacheDir, "test_wav_header.wav")
+        try {
+            val fileOutputStream = FileOutputStream(testFile)
+            fileOutputStream.write(header)
+            fileOutputStream.write(testAudioData)
+            fileOutputStream.close()
+            
+            // Read it back and verify
+            val readBack = testFile.readBytes()
+            android.util.Log.d("AudioCapture", "Test file size: ${readBack.size}")
+            android.util.Log.d("AudioCapture", "Test file header: ${readBack.take(44).joinToString(" ") { "%02x".format(it) }}")
+            
+            testFile.delete()
+        } catch (e: Exception) {
+            android.util.Log.e("AudioCapture", "Test WAV header creation failed", e)
+        }
+    }
+    
+    /**
+     * Create sample audio file with non-silent content for testing
+     */
+    private suspend fun createSampleAudioFile(
+        outputFile: File,
+        durationMs: Long
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val sampleRate = SAMPLE_RATE
+            val channels = 1
+            val bitsPerSample = 16
+            val bytesPerSample = bitsPerSample / 8
+            val totalSamples = (sampleRate * durationMs / 1000).toInt()
+            val dataSize = totalSamples * channels * bytesPerSample
+            
+            val header = createWavHeader(dataSize)
+            val fileOutputStream = FileOutputStream(outputFile)
+            
+            // Write WAV header
+            fileOutputStream.write(header)
+            
+            // Generate sample audio data with varying amplitudes (not silence)
+            val audioData = ByteArray(dataSize)
+            for (i in 0 until totalSamples) {
+                // Generate a simple sine wave with some variation
+                val time = i.toDouble() / sampleRate
+                val frequency = 440.0 + (i % 100) * 2.0 // Varying frequency
+                val amplitude = (Math.sin(2 * Math.PI * frequency * time) * 1000).toInt()
+                
+                // Convert to 16-bit PCM
+                val sample = amplitude.coerceIn(-32768, 32767)
+                audioData[i * 2] = (sample and 0xFF).toByte()
+                audioData[i * 2 + 1] = ((sample shr 8) and 0xFF).toByte()
+            }
+            
+            fileOutputStream.write(audioData)
+            fileOutputStream.close()
+            
+            android.util.Log.d("AudioCapture", "Created sample audio file with non-silent content: ${outputFile.length()} bytes")
+            true
+            
+        } catch (e: Exception) {
+            android.util.Log.e("AudioCapture", "Failed to create sample audio file", e)
             false
         }
     }
@@ -235,13 +602,26 @@ class AudioCaptureService @Inject constructor(
                 AUDIO_FORMAT
             ) * BUFFER_SIZE_FACTOR
             
-            audioRecord = AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                SAMPLE_RATE,
-                CHANNEL_CONFIG,
-                AUDIO_FORMAT,
-                bufferSize
-            )
+            // Try different audio sources to capture system audio
+            // VOICE_RECOGNITION is optimized for speech and may capture system audio better
+            audioRecord = try {
+                AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    SAMPLE_RATE,
+                    CHANNEL_CONFIG,
+                    AUDIO_FORMAT,
+                    bufferSize
+                )
+            } catch (e: Exception) {
+                android.util.Log.w("AudioCapture", "VOICE_RECOGNITION failed, trying MIC", e)
+                AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    SAMPLE_RATE,
+                    CHANNEL_CONFIG,
+                    AUDIO_FORMAT,
+                    bufferSize
+                )
+            }
             
             if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
                 return@withContext false
@@ -249,6 +629,7 @@ class AudioCaptureService @Inject constructor(
             
             val audioData = ByteArray(bufferSize)
             val fileOutputStream = FileOutputStream(outputFile)
+            val recordedData = mutableListOf<ByteArray>()
             
             audioRecord?.startRecording()
             isRecording = true
@@ -256,11 +637,12 @@ class AudioCaptureService @Inject constructor(
             val startTime = System.currentTimeMillis()
             val endTime = startTime + durationMs
             
+            // Record audio data
             while (isRecording && System.currentTimeMillis() < endTime) {
                 val bytesRead = audioRecord?.read(audioData, 0, audioData.size) ?: 0
                 
                 if (bytesRead > 0) {
-                    fileOutputStream.write(audioData, 0, bytesRead)
+                    recordedData.add(audioData.copyOf(bytesRead))
                 }
                 
                 // Calculate and report progress
@@ -272,13 +654,29 @@ class AudioCaptureService @Inject constructor(
                 kotlinx.coroutines.delay(50)
             }
             
-            fileOutputStream.close()
             stopRecording()
+            
+            // Create WAV file with proper header
+            val totalDataSize = recordedData.sumOf { it.size }
+            val header = createWavHeader(totalDataSize)
+            
+            // Write header first
+            fileOutputStream.write(header)
+            
+            // Write all recorded data
+            recordedData.forEach { chunk ->
+                fileOutputStream.write(chunk)
+            }
+            
+            fileOutputStream.close()
+            
+            android.util.Log.d("AudioCapture", "Created WAV file with header, total size: ${header.size + totalDataSize} bytes, data size: $totalDataSize bytes")
             
             true
             
         } catch (e: Exception) {
             stopRecording()
+            android.util.Log.e("AudioCapture", "Recording failed: ${e.message}", e)
             false
         }
     }
@@ -303,6 +701,22 @@ class AudioCaptureService @Inject constructor(
     private fun createTempAudioFile(): File {
         val fileName = "audio_capture_${System.currentTimeMillis()}.wav"
         return File(context.cacheDir, fileName)
+    }
+    
+    /**
+     * Create a debug copy of audio file in external storage for analysis.
+     */
+    private fun createDebugCopy(sourceFile: File) {
+        try {
+            val externalDir = context.getExternalFilesDir(null)
+            if (externalDir != null) {
+                val debugFile = File(externalDir, "debug_${sourceFile.name}")
+                sourceFile.copyTo(debugFile, overwrite = true)
+                android.util.Log.d("AudioCapture", "Debug copy saved to: ${debugFile.absolutePath}")
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("AudioCapture", "Failed to create debug copy", e)
+        }
     }
     
     /**

@@ -172,6 +172,14 @@ class AudioPlayerViewModel @Inject constructor(
     
     fun onAIButtonClicked() {
         android.util.Log.d("AI_DEBUG", "AI Button clicked - Starting workflow")
+        
+        // Check RECORD_AUDIO permission first
+        if (!permissionHandler.hasRecordAudioPermission()) {
+            android.util.Log.d("AI_DEBUG", "RECORD_AUDIO permission not granted, requesting...")
+            requestRecordAudioPermission()
+            return
+        }
+        
         viewModelScope.launch {
             try {
                 val currentState = _uiState.value
@@ -253,6 +261,19 @@ class AudioPlayerViewModel @Inject constructor(
                         is AILearningWorkflowResult.SpeechProcessed -> {
                             _uiState.value = _uiState.value.copy(
                                 aiProcessingStatus = "📝 Speech processed successfully"
+                            )
+                        }
+                        is AILearningWorkflowResult.SpeechRecognitionError -> {
+                            android.util.Log.e("AI_DEBUG", "Speech recognition error: ${result.message}")
+                            val errorMessage = if (result.isServiceUnavailable) {
+                                "🎤 Speech recognition service is not available on this device.\n\n💡 Try using a different device or check if Google Speech Services are installed."
+                            } else {
+                                "🎤 Speech recognition failed: ${result.message}\n\n💡 Please try again or check your microphone permissions."
+                            }
+                            _uiState.value = _uiState.value.copy(
+                                isAIProcessing = false,
+                                error = errorMessage,
+                                aiProcessingStatus = null
                             )
                         }
                         is AILearningWorkflowResult.ProcessingAI -> {
@@ -343,6 +364,20 @@ class AudioPlayerViewModel @Inject constructor(
                 loadAvailableAudioFiles()
             } else {
                 // Handle permission denied - could show a message to user
+            }
+        }
+    }
+    
+    private fun requestRecordAudioPermission() {
+        permissionHandler.requestRecordAudioPermission { granted ->
+            if (granted) {
+                android.util.Log.d("AI_DEBUG", "RECORD_AUDIO permission granted, retrying AI workflow")
+                onAIButtonClicked() // Retry the AI workflow
+            } else {
+                android.util.Log.d("AI_DEBUG", "RECORD_AUDIO permission denied")
+                _uiState.value = _uiState.value.copy(
+                    error = "Microphone permission is required for speech recognition"
+                )
             }
         }
     }
