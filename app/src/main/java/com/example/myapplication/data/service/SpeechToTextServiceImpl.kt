@@ -104,9 +104,15 @@ class SpeechToTextServiceImpl @Inject constructor(
             emit(SpeechRecognitionResult.Processing(0.1f))
 
             // Get access token
-            val accessToken = getBaiduAccessToken()
-            if (accessToken == null) {
-                emit(SpeechRecognitionResult.Error("❌ Failed to get access token"))
+            val accessToken = try {
+                getBaiduAccessToken()
+            } catch (e: Exception) {
+                emit(SpeechRecognitionResult.Error("❌ Failed to get access token: ${e.message}"))
+                return@flow
+            }
+            
+            if (accessToken.isNullOrEmpty()) {
+                emit(SpeechRecognitionResult.Error("❌ Received empty access token from Baidu API"))
                 return@flow
             }
 
@@ -130,14 +136,19 @@ class SpeechToTextServiceImpl @Inject constructor(
             emit(SpeechRecognitionResult.Processing(0.7f))
 
             // Make API request with raw audio data
-            val result = callBaiduSpeechAPI(audioData, accessToken)
+            val result = try {
+                callBaiduSpeechAPI(audioData, accessToken)
+            } catch (e: Exception) {
+                emit(SpeechRecognitionResult.Error("❌ Speech API call failed: ${e.message}"))
+                return@flow
+            }
 
             emit(SpeechRecognitionResult.Processing(0.9f))
 
             if (result != null) {
                 emit(SpeechRecognitionResult.Success(result.first, result.second))
             } else {
-                emit(SpeechRecognitionResult.Error("❌ Failed to transcribe audio"))
+                emit(SpeechRecognitionResult.Error("❌ Speech recognition returned no result"))
             }
 
         } catch (e: Exception) {
@@ -224,6 +235,8 @@ class SpeechToTextServiceImpl @Inject constructor(
                 val client = OkHttpClient()
                 val url = "https://aip.baidubce.com/oauth/2.0/token?grant_type=client_credentials&client_id=$BAIDU_API_KEY&client_secret=$BAIDU_SECRET_KEY"
                 
+                Log.d(TAG, "Attempting to get Baidu access token from: $url")
+                
                 val request = Request.Builder()
                     .url(url)
                     .build()
@@ -232,15 +245,18 @@ class SpeechToTextServiceImpl @Inject constructor(
                 if (response.isSuccessful) {
                     val responseBody = response.body?.string()
                     val json = JSONObject(responseBody ?: "")
-                    json.optString("access_token", "")
+                    val token = json.optString("access_token", "")
+                    Log.d(TAG, "Successfully obtained Baidu access token")
+                    token
                 } else {
-                    Log.e(TAG, "Failed to get access token: ${response.code}")
-                    null
+                    val errorMsg = "HTTP ${response.code}: ${response.message}"
+                    Log.e(TAG, "Failed to get access token: $errorMsg")
+                    throw Exception("Access token request failed: $errorMsg")
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error getting access token", e)
-            null
+            Log.e(TAG, "Error getting access token: ${e.javaClass.simpleName}: ${e.message}", e)
+            throw Exception("Network error getting access token: ${e.message}")
         }
     }
 
@@ -335,8 +351,9 @@ class SpeechToTextServiceImpl @Inject constructor(
                 Log.d(TAG, "Baidu API response: $responseBody")
                 
                 if (!response.isSuccessful) {
-                    Log.e(TAG, "Baidu API HTTP error: ${response.code} - $responseBody")
-                    return@withContext null
+                    val errorMsg = "HTTP ${response.code}: ${response.message} - $responseBody"
+                    Log.e(TAG, "Baidu API HTTP error: $errorMsg")
+                    throw Exception("Baidu Speech API HTTP error: $errorMsg")
                 }
                 
                 val jsonResponse = JSONObject(responseBody)
@@ -347,12 +364,13 @@ class SpeechToTextServiceImpl @Inject constructor(
                 } else {
                     val errorNo = jsonResponse.optInt("err_no", -1)
                     val errorMsg = jsonResponse.optString("err_msg", "Unknown error")
-                    Log.e(TAG, "Baidu API recognition error: err_no=$errorNo, err_msg=$errorMsg")
-                    null
+                    val fullError = "Baidu API error $errorNo: $errorMsg"
+                    Log.e(TAG, fullError)
+                    throw Exception(fullError)
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error calling Baidu Speech API", e)
-                null
+                Log.e(TAG, "Error calling Baidu Speech API: ${e.javaClass.simpleName}: ${e.message}", e)
+                throw Exception("Speech API network error: ${e.message}")
             }
         }
     }

@@ -356,7 +356,23 @@ class AudioCaptureService @Inject constructor(
             android.util.Log.d("AudioCapture", "Attempting MediaExtractor for: $mediaPath")
             
             val extractor = android.media.MediaExtractor()
-            extractor.setDataSource(mediaPath)
+            
+            // Handle content URIs properly using ContentResolver
+            if (mediaPath.startsWith("content://")) {
+                android.util.Log.d("AudioCapture", "Using ContentResolver for content URI")
+                val uri = android.net.Uri.parse(mediaPath)
+                val fileDescriptor = context.contentResolver.openFileDescriptor(uri, "r")
+                if (fileDescriptor != null) {
+                    extractor.setDataSource(fileDescriptor.fileDescriptor)
+                    fileDescriptor.close()
+                } else {
+                    android.util.Log.e("AudioCapture", "Failed to open file descriptor for content URI")
+                    return@withContext false
+                }
+            } else {
+                // For file:// and http:// URIs, use the original method
+                extractor.setDataSource(mediaPath)
+            }
             
             // Find audio track
             var audioTrackIndex = -1
