@@ -13,6 +13,7 @@ import com.example.myapplication.domain.service.TextToSpeechResult
 import com.example.myapplication.domain.service.TextToSpeechService
 import com.example.myapplication.data.service.AudioCaptureService
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
@@ -64,7 +65,7 @@ class AIButtonUseCase @Inject constructor(
     suspend fun executeAILearningWorkflow(
         exoPlayer: ExoPlayer,
         useLocalFirst: Boolean = true,
-        durationMs: Long = 10000L
+        durationMs: Long = 50000L // 50 seconds for longer audio extraction
     ): Flow<AILearningWorkflowResult> = flow {
         android.util.Log.d("AIButtonUseCase", "Starting AI learning workflow")
         emit(AILearningWorkflowResult.Started)
@@ -279,23 +280,33 @@ class AIButtonUseCase @Inject constructor(
         emit(AILearningWorkflowResult.GeneratingSpeech)
         
         var speechFile: File? = null
-         textToSpeechService.synthesizeSpeech(aiExplanation)
+        var ttsCompleted = false
+         textToSpeechService.synthesizeSpeech(aiExplanation, useLocalFirst = true, saveToFile = true)
              .catch { throwable ->
-                 emit(AILearningWorkflowResult.Error("Speech synthesis failed: ${throwable.message}"))
+                 // TTS failure is not critical, continue with saving the note
+                 ttsCompleted = true
                  return@catch
              }
              .collect { result ->
                  when (result) {
                      is TextToSpeechResult.Success -> {
                          speechFile = result.audioFile
+                         ttsCompleted = true
                      }
                      is TextToSpeechResult.Error -> {
-                         emit(AILearningWorkflowResult.Error(result.message))
-                         return@collect
+                         // TTS failure is not critical, continue with saving the note
+                         ttsCompleted = true
                      }
                      else -> { /* Handle processing states */ }
                  }
              }
+        
+        // Wait for TTS to complete or timeout
+        var waitTime = 0
+        while (!ttsCompleted && waitTime < 10000) { // 10 second timeout
+            kotlinx.coroutines.delay(100)
+            waitTime += 100
+        }
         
         // Step 4: Save Note
         emit(AILearningWorkflowResult.SavingNote)

@@ -43,6 +43,20 @@
             </intent-filter>
         </activity>
         
+        <!-- TTS Debug Activity for troubleshooting TTS issues -->
+        <activity
+            android:name=".ui.debug.TTSDebugActivity"
+            android:exported="false"
+            android:label="TTS Debug"
+            android:theme="@style/Theme.MyApplication" />
+        
+        <!-- TTS Diagnostic Activity for comprehensive TTS analysis -->
+        <activity
+            android:name=".TTSDiagnosticActivity"
+            android:exported="false"
+            android:label="TTS Diagnostic"
+            android:theme="@style/Theme.MyApplication" />
+        
         <!-- MediaSessionService for background audio playback -->
         <service
             android:name=".service.AudioPlayerService"

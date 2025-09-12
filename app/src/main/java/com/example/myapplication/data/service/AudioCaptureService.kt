@@ -30,7 +30,7 @@ class AudioCaptureService @Inject constructor(
         private const val SAMPLE_RATE = 16000  // Changed to 16kHz for better speech recognition compatibility
         private const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
         private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
-        private const val DEFAULT_DURATION_MS = 10000L // 10 seconds
+        private const val DEFAULT_DURATION_MS = 50000L // 10 seconds
         private const val BUFFER_SIZE_FACTOR = 2
     }
     

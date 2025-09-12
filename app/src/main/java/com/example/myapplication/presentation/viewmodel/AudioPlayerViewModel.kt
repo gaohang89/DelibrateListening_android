@@ -221,7 +221,7 @@ class AudioPlayerViewModel @Inject constructor(
                 aiButtonUseCase.executeAILearningWorkflow(
                     exoPlayer = exoPlayer,
                     useLocalFirst = false, // Use OpenAI since we fixed the config
-                    durationMs = 10000L
+                    durationMs = 50000L // 50 seconds for longer audio extraction
                 ).collect { result ->
                     android.util.Log.d("AI_DEBUG", "Received workflow result: $result")
                     when (result) {
@@ -229,7 +229,7 @@ class AudioPlayerViewModel @Inject constructor(
                             android.util.Log.d("AI_DEBUG", "Workflow completed successfully")
                             _uiState.value = _uiState.value.copy(
                                 isAIProcessing = false,
-                                aiResult = "AI Learning Note saved successfully!",
+                                aiResult = null,
                                 aiProcessingStatus = null,
                                 showSuccessMessage = true,
                                 successMessage = "✅ AI Learning Note created successfully!"
@@ -388,6 +388,17 @@ class AudioPlayerViewModel @Inject constructor(
     
     fun onSuccessMessageDismissed() {
         _uiState.value = _uiState.value.copy(
+            showSuccessMessage = false,
+            successMessage = null,
+            aiResult = null // Clear aiResult as well
+        )
+    }
+    
+    fun clearAIState() {
+        _uiState.value = _uiState.value.copy(
+            isAIProcessing = false,
+            aiResult = null,
+            aiProcessingStatus = null,
             showSuccessMessage = false,
             successMessage = null
         )
