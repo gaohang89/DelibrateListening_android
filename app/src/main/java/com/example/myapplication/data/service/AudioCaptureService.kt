@@ -344,6 +344,39 @@ class AudioCaptureService @Inject constructor(
     }
     
     /**
+     * Extract audio as raw PCM data (optimized for APIs that accept PCM directly)
+     */
+    suspend fun extractAudioAsPCM(
+        exoPlayer: ExoPlayer,
+        durationMs: Long = DEFAULT_DURATION_MS,
+        beforeCurrentMs: Long = 3000L,
+        afterCurrentMs: Long = 7000L
+    ): ByteArray? = withContext(Dispatchers.IO) {
+        try {
+            val currentPosition = exoPlayer.currentPosition
+            val startMs = maxOf(0, currentPosition - beforeCurrentMs)
+            val endMs = currentPosition + afterCurrentMs
+            
+            android.util.Log.d("AudioCapture", "Extracting PCM audio from ${startMs}ms to ${endMs}ms (current: ${currentPosition}ms)")
+            
+            val mediaItem = exoPlayer.currentMediaItem
+            val localConfig = mediaItem?.localConfiguration
+            if (localConfig?.uri != null) {
+                val uriString = localConfig.uri.toString()
+                android.util.Log.d("AudioCapture", "Extracting PCM from URI: $uriString")
+                
+                return@withContext extractPCMUsingMediaExtractor(uriString, startMs, endMs)
+            } else {
+                android.util.Log.w("AudioCapture", "No media URI available for PCM extraction")
+                return@withContext null
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("AudioCapture", "PCM extraction failed", e)
+            return@withContext null
+        }
+    }
+
+    /**
      * Extract audio using MediaExtractor from media file
      */
     private suspend fun extractAudioUsingMediaExtractor(
@@ -525,6 +558,159 @@ class AudioCaptureService @Inject constructor(
         }
     }
     
+    /**
+     * Extract raw PCM data using MediaExtractor (without WAV header)
+     */
+    private suspend fun extractPCMUsingMediaExtractor(
+        mediaPath: String,
+        startMs: Long,
+        endMs: Long
+    ): ByteArray? = withContext(Dispatchers.IO) {
+        try {
+            android.util.Log.d("AudioCapture", "Extracting PCM using MediaExtractor for: $mediaPath")
+            
+            val extractor = android.media.MediaExtractor()
+            
+            // Handle content URIs properly using ContentResolver
+            if (mediaPath.startsWith("content://")) {
+                android.util.Log.d("AudioCapture", "Using ContentResolver for content URI")
+                val uri = android.net.Uri.parse(mediaPath)
+                val fileDescriptor = context.contentResolver.openFileDescriptor(uri, "r")
+                if (fileDescriptor != null) {
+                    extractor.setDataSource(fileDescriptor.fileDescriptor)
+                    fileDescriptor.close()
+                } else {
+                    android.util.Log.e("AudioCapture", "Failed to open file descriptor for content URI")
+                    return@withContext null
+                }
+            } else {
+                // For file:// and http:// URIs, use the original method
+                extractor.setDataSource(mediaPath)
+            }
+            
+            // Find audio track
+            var audioTrackIndex = -1
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(android.media.MediaFormat.KEY_MIME) ?: ""
+                if (mime.startsWith("audio/")) {
+                    audioTrackIndex = i
+                    android.util.Log.d("AudioCapture", "Found audio track $i: $mime")
+                    break
+                }
+            }
+            
+            if (audioTrackIndex == -1) {
+                android.util.Log.w("AudioCapture", "No audio track found in media file")
+                extractor.release()
+                return@withContext null
+            }
+            
+            extractor.selectTrack(audioTrackIndex)
+            val format = extractor.getTrackFormat(audioTrackIndex)
+            
+            // Get the actual sample rate from the media format
+            val actualSampleRate = format.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+            val actualChannelCount = format.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+            android.util.Log.d("AudioCapture", "Source audio format - Sample Rate: $actualSampleRate Hz, Channels: $actualChannelCount")
+            
+            // Seek to start position
+            extractor.seekTo(startMs * 1000, android.media.MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            
+            // Create audio decoder
+            val mime = format.getString(android.media.MediaFormat.KEY_MIME) ?: ""
+            val decoder = android.media.MediaCodec.createDecoderByType(mime)
+            decoder.configure(format, null, null, 0)
+            decoder.start()
+            
+            val inputBuffers = decoder.inputBuffers
+            val outputBuffers = decoder.outputBuffers
+            val bufferInfo = android.media.MediaCodec.BufferInfo()
+            
+            val audioData = mutableListOf<ByteArray>()
+            val endTimeUs = endMs * 1000
+            
+            var inputEOS = false
+            var outputEOS = false
+            
+            while (!outputEOS) {
+                // Feed input
+                if (!inputEOS) {
+                    val inputBufferIndex = decoder.dequeueInputBuffer(0)
+                    if (inputBufferIndex >= 0) {
+                        val inputBuffer = inputBuffers[inputBufferIndex]
+                        val sampleSize = extractor.readSampleData(inputBuffer, 0)
+                        
+                        if (sampleSize < 0 || extractor.sampleTime > endTimeUs) {
+                            decoder.queueInputBuffer(inputBufferIndex, 0, 0, 0, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputEOS = true
+                        } else {
+                            decoder.queueInputBuffer(inputBufferIndex, 0, sampleSize, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                
+                // Get output
+                val outputBufferIndex = decoder.dequeueOutputBuffer(bufferInfo, 0)
+                if (outputBufferIndex >= 0) {
+                    val outputBuffer = outputBuffers[outputBufferIndex]
+                    
+                    if (bufferInfo.size > 0) {
+                        // Position the buffer correctly
+                        outputBuffer.position(bufferInfo.offset)
+                        outputBuffer.limit(bufferInfo.offset + bufferInfo.size)
+                        
+                        val chunk = ByteArray(bufferInfo.size)
+                        outputBuffer.get(chunk)
+                        audioData.add(chunk)
+                        
+                        android.util.Log.v("AudioCapture", "Decoded PCM chunk: ${bufferInfo.size} bytes")
+                    }
+                    
+                    decoder.releaseOutputBuffer(outputBufferIndex, false)
+                    
+                    if ((bufferInfo.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        outputEOS = true
+                    }
+                } else if (outputBufferIndex == android.media.MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
+                    // Update output buffers reference
+                } else if (outputBufferIndex == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    val newFormat = decoder.outputFormat
+                    android.util.Log.d("AudioCapture", "Decoder output format changed: $newFormat")
+                }
+            }
+            
+            decoder.stop()
+            decoder.release()
+            extractor.release()
+            
+            if (audioData.isEmpty()) {
+                android.util.Log.w("AudioCapture", "No PCM audio data extracted")
+                return@withContext null
+            }
+            
+            // Combine all audio chunks into raw PCM data
+            val totalSize = audioData.sumOf { it.size }
+            val combinedPCM = ByteArray(totalSize)
+            var offset = 0
+            for (chunk in audioData) {
+                System.arraycopy(chunk, 0, combinedPCM, offset, chunk.size)
+                offset += chunk.size
+            }
+            
+            // Normalize audio volume (boost quiet audio)
+            val normalizedPCM = normalizeAudioVolume(combinedPCM)
+            android.util.Log.d("AudioCapture", "Successfully extracted ${normalizedPCM.size} bytes of raw PCM data")
+            
+            return@withContext normalizedPCM
+            
+        } catch (e: Exception) {
+            android.util.Log.e("AudioCapture", "PCM extraction using MediaExtractor failed", e)
+            return@withContext null
+        }
+    }
+
     /**
      * Test WAV header creation - for debugging purposes
      */

@@ -70,45 +70,122 @@ class AIButtonUseCase @Inject constructor(
         emit(AILearningWorkflowResult.Started)
         
         try {
-            // Step 1: Capture audio snippet
-            android.util.Log.d("AIButtonUseCase", "Starting audio capture")
+            // Step 1: Try PCM extraction first (optimization)
+            android.util.Log.d("AIButtonUseCase", "Attempting PCM extraction for optimization")
             emit(AILearningWorkflowResult.CapturingAudio)
-            var audioFile: File? = null
             
-            audioCaptureService.captureAudioSnippet(exoPlayer, durationMs).collect { captureResult ->
-                android.util.Log.d("AIButtonUseCase", "Audio capture result: $captureResult")
-                when (captureResult) {
-                    is com.example.myapplication.data.service.AudioCaptureResult.Success -> {
-                        audioFile = captureResult.audioFile
-                        android.util.Log.d("AIButtonUseCase", "Audio captured successfully: ${audioFile?.absolutePath}")
-                    }
-                    is com.example.myapplication.data.service.AudioCaptureResult.Error -> {
-                        android.util.Log.e("AIButtonUseCase", "Audio capture error: ${captureResult.message}")
-                        emit(AILearningWorkflowResult.Error("Audio capture failed: ${captureResult.message}"))
-                        return@collect
-                    }
-                    else -> { 
-                        android.util.Log.d("AIButtonUseCase", "Audio capture processing: $captureResult")
+            val currentPosition = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                exoPlayer.currentPosition
+            }
+            val startPosition = (currentPosition - 3000L).coerceAtLeast(0)
+            val endPosition = currentPosition + 7000L
+            
+            // Try PCM extraction first
+            val pcmData = audioCaptureService.extractAudioAsPCM(
+                exoPlayer = exoPlayer,
+                durationMs = durationMs,
+                beforeCurrentMs = 3000L,
+                afterCurrentMs = 7000L
+            )
+            
+            if (pcmData != null) {
+                android.util.Log.d("AIButtonUseCase", "PCM extraction successful, using optimized path")
+                // Use PCM data directly
+                executeWorkflowWithPCMData(pcmData, useLocalFirst).collect { result ->
+                    android.util.Log.d("AIButtonUseCase", "PCM workflow result: $result")
+                    emit(result)
+                }
+            } else {
+                android.util.Log.d("AIButtonUseCase", "PCM extraction failed, falling back to WAV method")
+                // Fallback to original WAV method
+                var audioFile: File? = null
+                
+                audioCaptureService.captureAudioSnippet(exoPlayer, durationMs).collect { captureResult ->
+                    android.util.Log.d("AIButtonUseCase", "Audio capture result: $captureResult")
+                    when (captureResult) {
+                        is com.example.myapplication.data.service.AudioCaptureResult.Success -> {
+                            audioFile = captureResult.audioFile
+                            android.util.Log.d("AIButtonUseCase", "Audio captured successfully: ${audioFile?.absolutePath}")
+                        }
+                        is com.example.myapplication.data.service.AudioCaptureResult.Error -> {
+                            android.util.Log.e("AIButtonUseCase", "Audio capture error: ${captureResult.message}")
+                            emit(AILearningWorkflowResult.Error("Audio capture failed: ${captureResult.message}"))
+                            return@collect
+                        }
+                        else -> { 
+                            android.util.Log.d("AIButtonUseCase", "Audio capture processing: $captureResult")
+                        }
                     }
                 }
-            }
-            
-            if (audioFile == null) {
-                android.util.Log.e("AIButtonUseCase", "Audio file is null after capture")
-                emit(AILearningWorkflowResult.Error("Failed to capture audio"))
-                return@flow
-            }
-            
-            // Continue with existing workflow
-            android.util.Log.d("AIButtonUseCase", "Starting workflow with audio file: ${audioFile.absolutePath}")
-            executeWorkflowWithAudioFile(audioFile!!, useLocalFirst).collect { result ->
-                android.util.Log.d("AIButtonUseCase", "Workflow result: $result")
-                emit(result)
+                
+                if (audioFile == null) {
+                    android.util.Log.e("AIButtonUseCase", "Audio file is null after capture")
+                    emit(AILearningWorkflowResult.Error("Failed to capture audio"))
+                    return@flow
+                }
+                
+                // Continue with existing workflow
+                android.util.Log.d("AIButtonUseCase", "Starting workflow with audio file: ${audioFile.absolutePath}")
+                executeWorkflowWithAudioFile(audioFile!!, useLocalFirst).collect { result ->
+                    android.util.Log.d("AIButtonUseCase", "Workflow result: $result")
+                    emit(result)
+                }
             }
             
         } catch (e: Exception) {
             android.util.Log.e("AIButtonUseCase", "Workflow failed with exception", e)
             emit(AILearningWorkflowResult.Error("Workflow failed: ${e.message}", e))
+        }
+    }
+    
+    /**
+     * Execute the AI learning workflow with raw PCM data.
+     */
+    private suspend fun executeWorkflowWithPCMData(
+        pcmData: ByteArray,
+        useLocalFirst: Boolean = true
+    ): Flow<AILearningWorkflowResult> = flow {
+        try {
+            // Step 1: Speech Recognition with PCM data
+            emit(AILearningWorkflowResult.ProcessingSpeech)
+            
+            var transcribedText = ""
+            speechToTextService.transcribeRawPCM(pcmData, useLocalFirst)
+                .catch { throwable ->
+                    val isServiceUnavailable = throwable.message?.contains("not available", ignoreCase = true) == true ||
+                                              throwable.message?.contains("unavailable", ignoreCase = true) == true
+                    emit(AILearningWorkflowResult.SpeechRecognitionError("Speech recognition failed: ${throwable.message}", isServiceUnavailable))
+                    return@catch
+                }
+                .collect { result ->
+                    when (result) {
+                        is SpeechRecognitionResult.Success -> {
+                            transcribedText = result.transcribedText
+                            emit(AILearningWorkflowResult.SpeechProcessed(transcribedText))
+                        }
+                        is SpeechRecognitionResult.Error -> {
+                            val isServiceUnavailable = result.message.contains("not available", ignoreCase = true) ||
+                                                      result.message.contains("unavailable", ignoreCase = true) ||
+                                                      result.message.contains("service", ignoreCase = true)
+                            emit(AILearningWorkflowResult.SpeechRecognitionError(result.message, isServiceUnavailable))
+                            return@collect
+                        }
+                        else -> { /* Handle processing states */ }
+                    }
+                }
+            
+            if (transcribedText.isEmpty()) {
+                emit(AILearningWorkflowResult.Error("No text was transcribed from audio"))
+                return@flow
+            }
+            
+            // Continue with AI processing and TTS (same as original workflow)
+             continueWorkflowAfterSpeechRecognition(transcribedText).collect { result ->
+                 emit(result)
+             }
+            
+        } catch (e: Exception) {
+            emit(AILearningWorkflowResult.Error("PCM workflow failed: ${e.message}", e))
         }
     }
     
@@ -148,87 +225,94 @@ class AIButtonUseCase @Inject constructor(
                     }
                 }
             
-            if (transcribedText.isEmpty()) {
-                emit(AILearningWorkflowResult.Error("No text was transcribed from audio"))
-                return@flow
-            }
-            
-            // Step 2: AI Processing
-            emit(AILearningWorkflowResult.ProcessingAI)
-            
-            var explanation = ""
-            aiService.generateExplanation(transcribedText, null, useLocalFirst)
-                .catch { throwable ->
-                    emit(AILearningWorkflowResult.Error("AI processing failed: ${throwable.message}", throwable))
-                    return@catch
-                }
-                .collect { result ->
-                    when (result) {
-                        is AIServiceResult.Success -> {
-                            explanation = result.explanation
-                            emit(AILearningWorkflowResult.AIProcessed(explanation))
-                        }
-                        is AIServiceResult.Error -> {
-                            emit(AILearningWorkflowResult.Error("AI processing error: ${result.message}", result.throwable))
-                            return@collect
-                        }
-                        else -> { /* Handle processing states */ }
-                    }
-                }
-            
-            if (explanation.isEmpty()) {
-                emit(AILearningWorkflowResult.Error("No explanation was generated"))
-                return@flow
-            }
-            
-            // Step 3: Text-to-Speech
-            emit(AILearningWorkflowResult.GeneratingSpeech)
-            
-            var audioOutputFile: File? = null
-            textToSpeechService.synthesizeSpeech(explanation, useLocalFirst, true)
-                .catch { throwable ->
-                    emit(AILearningWorkflowResult.Error("Text-to-speech failed: ${throwable.message}", throwable))
-                    return@catch
-                }
-                .collect { result ->
-                    when (result) {
-                        is TextToSpeechResult.Success -> {
-                            audioOutputFile = result.audioFile
-                        }
-                        is TextToSpeechResult.Error -> {
-                            emit(AILearningWorkflowResult.Error("Text-to-speech error: ${result.message}", result.throwable))
-                            return@collect
-                        }
-                        else -> { /* Handle processing states */ }
-                    }
-                }
-            
-            // Step 4: Save Note
-            emit(AILearningWorkflowResult.SavingNote)
-            
-            val note = AILearningNote(
-                id = UUID.randomUUID().toString(),
-                audioFileName = audioFile.name,
-                audioTimestamp = 0L,
-                originalText = transcribedText,
-                aiPrompt = "Please explain this in simple terms: $transcribedText",
-                aiResponse = explanation,
-                audioResponse = audioOutputFile?.absolutePath,
-                createdAt = LocalDateTime.now(),
-                tags = emptyList(),
-                isFavorite = false
-            )
-            
-            val saveResult = notesRepository.saveNote(note)
-            if (saveResult.isSuccess) {
-                emit(AILearningWorkflowResult.Success(note))
-            } else {
-                emit(AILearningWorkflowResult.Error("Failed to save note: ${saveResult.exceptionOrNull()?.message}", saveResult.exceptionOrNull()))
-            }
+            if (transcribedText.isBlank()) {
+                 emit(AILearningWorkflowResult.Error("No speech detected in audio"))
+                 return@flow
+             }
+             
+             // Continue with AI processing and TTS
+             continueWorkflowAfterSpeechRecognition(transcribedText, audioFile).collect { result ->
+                 emit(result)
+             }
             
         } catch (e: Exception) {
             emit(AILearningWorkflowResult.Error("Workflow failed: ${e.message}", e))
         }
+    }
+    
+    /**
+      * Continue workflow after speech recognition is complete.
+      */
+     private suspend fun continueWorkflowAfterSpeechRecognition(
+         transcribedText: String,
+         audioFile: File? = null
+     ): Flow<AILearningWorkflowResult> = flow {
+        // Step 2: AI Processing
+        emit(AILearningWorkflowResult.ProcessingAI)
+        
+        var aiExplanation = ""
+         aiService.generateExplanation(transcribedText)
+             .catch { throwable ->
+                 emit(AILearningWorkflowResult.Error("AI processing failed: ${throwable.message}"))
+                 return@catch
+             }
+             .collect { result ->
+                 when (result) {
+                     is AIServiceResult.Success -> {
+                         aiExplanation = result.explanation
+                         emit(AILearningWorkflowResult.AIProcessed(aiExplanation))
+                     }
+                     is AIServiceResult.Error -> {
+                         emit(AILearningWorkflowResult.Error(result.message))
+                         return@collect
+                     }
+                     else -> { /* Handle processing states */ }
+                 }
+             }
+        
+        if (aiExplanation.isBlank()) {
+             emit(AILearningWorkflowResult.Error("AI failed to generate explanation"))
+             return@flow
+         }
+        
+        // Step 3: Text-to-Speech
+        emit(AILearningWorkflowResult.GeneratingSpeech)
+        
+        var speechFile: File? = null
+         textToSpeechService.synthesizeSpeech(aiExplanation)
+             .catch { throwable ->
+                 emit(AILearningWorkflowResult.Error("Speech synthesis failed: ${throwable.message}"))
+                 return@catch
+             }
+             .collect { result ->
+                 when (result) {
+                     is TextToSpeechResult.Success -> {
+                         speechFile = result.audioFile
+                     }
+                     is TextToSpeechResult.Error -> {
+                         emit(AILearningWorkflowResult.Error(result.message))
+                         return@collect
+                     }
+                     else -> { /* Handle processing states */ }
+                 }
+             }
+        
+        // Step 4: Save Note
+        emit(AILearningWorkflowResult.SavingNote)
+        
+        val note = AILearningNote(
+             id = UUID.randomUUID().toString(),
+             audioFileName = audioFile?.name ?: "PCM_DATA",
+             audioTimestamp = System.currentTimeMillis(),
+             originalText = transcribedText,
+             aiPrompt = "Explain this: $transcribedText",
+             aiResponse = aiExplanation,
+             audioResponse = speechFile?.absolutePath,
+             createdAt = LocalDateTime.now()
+         )
+         
+         notesRepository.saveNote(note)
+         emit(AILearningWorkflowResult.Success(note))
     }
     
     /**

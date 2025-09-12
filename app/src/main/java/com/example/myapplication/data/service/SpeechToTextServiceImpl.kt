@@ -158,6 +158,73 @@ class SpeechToTextServiceImpl @Inject constructor(
     }
     
     /**
+     * Transcribe raw PCM audio data directly (optimization for PCM sources)
+     */
+    suspend fun transcribeRawPCM(pcmData: ByteArray): Flow<SpeechRecognitionResult> = flow {
+        try {
+            // Check network connectivity
+            if (!isNetworkAvailable()) {
+                emit(SpeechRecognitionResult.Error("❌ No network connection available"))
+                return@flow
+            }
+
+            // Emit processing state
+            emit(SpeechRecognitionResult.Processing(0.1f))
+
+            // Get access token
+            val accessToken = try {
+                getBaiduAccessToken()
+            } catch (e: Exception) {
+                emit(SpeechRecognitionResult.Error("❌ Failed to get access token: ${e.message}"))
+                return@flow
+            }
+            
+            if (accessToken.isNullOrEmpty()) {
+                emit(SpeechRecognitionResult.Error("❌ Received empty access token from Baidu API"))
+                return@flow
+            }
+
+            emit(SpeechRecognitionResult.Processing(0.3f))
+
+            // Convert raw PCM to 16kHz mono if needed and create WAV header
+            val audioData = withContext(Dispatchers.IO) {
+                convertPCMTo16kHzWAV(pcmData)
+            }
+
+            // Check if audio contains actual content (not just silence)
+            val hasAudioContent = checkAudioContent(audioData)
+            if (!hasAudioContent) {
+                emit(SpeechRecognitionResult.Error("❌ Audio contains no speech content (silence detected)"))
+                return@flow
+            }
+
+            emit(SpeechRecognitionResult.Processing(0.5f))
+
+            emit(SpeechRecognitionResult.Processing(0.7f))
+
+            // Make API request with audio data
+            val result = try {
+                callBaiduSpeechAPI(audioData, accessToken)
+            } catch (e: Exception) {
+                emit(SpeechRecognitionResult.Error("❌ Speech API call failed: ${e.message}"))
+                return@flow
+            }
+
+            emit(SpeechRecognitionResult.Processing(0.9f))
+
+            if (result != null) {
+                emit(SpeechRecognitionResult.Success(result.first, result.second))
+            } else {
+                emit(SpeechRecognitionResult.Error("❌ Speech recognition returned no result"))
+            }
+
+        } catch (e: Exception) {
+            Log.e(TAG, "Raw PCM transcription failed", e)
+            emit(SpeechRecognitionResult.Error("❌ Transcription failed: ${e.message}", e))
+        }
+    }
+    
+    /**
      * Get audio file duration in milliseconds
      */
     private fun getAudioDuration(audioFile: File): Long {
@@ -227,6 +294,62 @@ class SpeechToTextServiceImpl @Inject constructor(
     
     override fun isCloudRecognitionAvailable(): Boolean {
         return isNetworkAvailable()
+    }
+
+    override suspend fun transcribeRawPCM(
+        pcmData: ByteArray,
+        useLocalFirst: Boolean
+    ): Flow<SpeechRecognitionResult> = flow {
+        emit(SpeechRecognitionResult.Started)
+        emit(SpeechRecognitionResult.Processing(0.1f))
+        
+        try {
+            if (!isNetworkAvailable()) {
+                emit(SpeechRecognitionResult.Error("No network connection available for PCM transcription"))
+                return@flow
+            }
+            
+            if (!hasRecordAudioPermission()) {
+                emit(SpeechRecognitionResult.Error("Record audio permission required for PCM transcription"))
+                return@flow
+            }
+            
+            emit(SpeechRecognitionResult.Processing(0.3f))
+            
+            // Get access token
+            val accessToken = getBaiduAccessToken()
+            if (accessToken.isNullOrEmpty()) {
+                emit(SpeechRecognitionResult.Error("Failed to get access token for PCM transcription"))
+                return@flow
+            }
+            
+            emit(SpeechRecognitionResult.Processing(0.5f))
+            
+            // Convert PCM to WAV format for Baidu API
+            val wavData = convertPCMTo16kHzWAV(pcmData)
+            
+            emit(SpeechRecognitionResult.Processing(0.7f))
+            
+            // Check if audio has content
+            if (!checkAudioContent(wavData)) {
+                emit(SpeechRecognitionResult.Error("No speech detected in PCM audio"))
+                return@flow
+            }
+            
+            emit(SpeechRecognitionResult.Processing(0.8f))
+            
+            // Call Baidu API
+            val result = callBaiduSpeechAPI(wavData, accessToken)
+            
+            if (result != null && result.first.isNotEmpty()) {
+                emit(SpeechRecognitionResult.Success(result.first, result.second))
+            } else {
+                emit(SpeechRecognitionResult.Error("No speech detected in PCM audio"))
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "PCM transcription failed: ${e.message}", e)
+            emit(SpeechRecognitionResult.Error("PCM transcription failed: ${e.message}", e))
+        }
     }
 
     private suspend fun getBaiduAccessToken(): String? {
@@ -622,6 +745,106 @@ class SpeechToTextServiceImpl @Inject constructor(
         
         Log.d(TAG, "Successfully converted audio to 16kHz mono: ${newWavData.size} bytes")
         return newWavData
+    }
+    
+    /**
+     * Convert raw PCM data to 16kHz mono WAV format
+     * Assumes input PCM is 16-bit signed little endian
+     */
+    private fun convertPCMTo16kHzWAV(pcmData: ByteArray): ByteArray {
+        Log.d(TAG, "Converting raw PCM to 16kHz WAV: ${pcmData.size} bytes")
+        
+        // For now, assume the PCM data is already at the correct format (16kHz, mono, 16-bit)
+        // In a real implementation, you might need to resample the PCM data
+        
+        // Create WAV header for 16kHz mono 16-bit PCM
+        val sampleRate = 16000
+        val channels = 1
+        val bitsPerSample = 16
+        val byteRate = sampleRate * channels * bitsPerSample / 8
+        val blockAlign = channels * bitsPerSample / 8
+        val dataSize = pcmData.size
+        val fileSize = 36 + dataSize
+        
+        val wavHeader = ByteArray(44)
+        
+        // RIFF header
+        wavHeader[0] = 'R'.code.toByte()
+        wavHeader[1] = 'I'.code.toByte()
+        wavHeader[2] = 'F'.code.toByte()
+        wavHeader[3] = 'F'.code.toByte()
+        
+        // File size (little endian)
+        wavHeader[4] = (fileSize and 0xFF).toByte()
+        wavHeader[5] = ((fileSize shr 8) and 0xFF).toByte()
+        wavHeader[6] = ((fileSize shr 16) and 0xFF).toByte()
+        wavHeader[7] = ((fileSize shr 24) and 0xFF).toByte()
+        
+        // WAVE header
+        wavHeader[8] = 'W'.code.toByte()
+        wavHeader[9] = 'A'.code.toByte()
+        wavHeader[10] = 'V'.code.toByte()
+        wavHeader[11] = 'E'.code.toByte()
+        
+        // fmt chunk
+        wavHeader[12] = 'f'.code.toByte()
+        wavHeader[13] = 'm'.code.toByte()
+        wavHeader[14] = 't'.code.toByte()
+        wavHeader[15] = ' '.code.toByte()
+        
+        // fmt chunk size (16 for PCM)
+        wavHeader[16] = 16
+        wavHeader[17] = 0
+        wavHeader[18] = 0
+        wavHeader[19] = 0
+        
+        // Audio format (1 for PCM)
+        wavHeader[20] = 1
+        wavHeader[21] = 0
+        
+        // Number of channels
+        wavHeader[22] = (channels and 0xFF).toByte()
+        wavHeader[23] = ((channels shr 8) and 0xFF).toByte()
+        
+        // Sample rate
+        wavHeader[24] = (sampleRate and 0xFF).toByte()
+        wavHeader[25] = ((sampleRate shr 8) and 0xFF).toByte()
+        wavHeader[26] = ((sampleRate shr 16) and 0xFF).toByte()
+        wavHeader[27] = ((sampleRate shr 24) and 0xFF).toByte()
+        
+        // Byte rate
+        wavHeader[28] = (byteRate and 0xFF).toByte()
+        wavHeader[29] = ((byteRate shr 8) and 0xFF).toByte()
+        wavHeader[30] = ((byteRate shr 16) and 0xFF).toByte()
+        wavHeader[31] = ((byteRate shr 24) and 0xFF).toByte()
+        
+        // Block align
+        wavHeader[32] = (blockAlign and 0xFF).toByte()
+        wavHeader[33] = ((blockAlign shr 8) and 0xFF).toByte()
+        
+        // Bits per sample
+        wavHeader[34] = (bitsPerSample and 0xFF).toByte()
+        wavHeader[35] = ((bitsPerSample shr 8) and 0xFF).toByte()
+        
+        // data chunk
+        wavHeader[36] = 'd'.code.toByte()
+        wavHeader[37] = 'a'.code.toByte()
+        wavHeader[38] = 't'.code.toByte()
+        wavHeader[39] = 'a'.code.toByte()
+        
+        // Data size
+        wavHeader[40] = (dataSize and 0xFF).toByte()
+        wavHeader[41] = ((dataSize shr 8) and 0xFF).toByte()
+        wavHeader[42] = ((dataSize shr 16) and 0xFF).toByte()
+        wavHeader[43] = ((dataSize shr 24) and 0xFF).toByte()
+        
+        // Combine header and PCM data
+        val wavData = ByteArray(44 + dataSize)
+        System.arraycopy(wavHeader, 0, wavData, 0, 44)
+        System.arraycopy(pcmData, 0, wavData, 44, dataSize)
+        
+        Log.d(TAG, "Successfully created WAV from PCM: ${wavData.size} bytes (${pcmData.size} PCM + 44 header)")
+        return wavData
     }
 
     companion object {

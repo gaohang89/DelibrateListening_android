@@ -124,9 +124,9 @@ class AIServiceImpl @Inject constructor(
             
             // Prepare the prompt with context if available
             val fullPrompt = if (context != null) {
-                "Context: $context\n\nPlease explain this audio content in simple terms: $text"
+                "Context: $context\n\nPlease translate the content into Chinese: $text"
             } else {
-                "Please explain this audio content in simple terms: $text"
+                "Please translate the content into Chinese: $text"
             }
             
             emit(AIServiceResult.Processing(0.5f))

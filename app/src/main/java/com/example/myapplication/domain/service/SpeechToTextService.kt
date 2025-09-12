@@ -40,6 +40,18 @@ interface SpeechToTextService {
     suspend fun transcribeWithCloudRecognition(audioFile: File): Flow<SpeechRecognitionResult>
     
     /**
+     * Converts raw PCM audio data to text using cloud-based speech recognition.
+     * 
+     * @param pcmData The raw PCM audio data to transcribe
+     * @param useLocalFirst Whether to try local recognition first (default: true)
+     * @return Flow of transcription results
+     */
+    suspend fun transcribeRawPCM(
+        pcmData: ByteArray,
+        useLocalFirst: Boolean = true
+    ): Flow<SpeechRecognitionResult>
+    
+    /**
      * Checks if local speech recognition is available on the device.
      * 
      * @return true if local recognition is available
