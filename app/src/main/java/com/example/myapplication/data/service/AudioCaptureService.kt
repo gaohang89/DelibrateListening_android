@@ -344,6 +344,66 @@ class AudioCaptureService @Inject constructor(
     }
     
     /**
+     * Resample audio to target sample rate (16kHz for API compatibility)
+     */
+    private fun resampleAudio(audioData: ByteArray, originalSampleRate: Int, originalChannels: Int, targetSampleRate: Int = SAMPLE_RATE, targetChannels: Int = 1): ByteArray {
+        if (originalSampleRate == targetSampleRate && originalChannels == targetChannels) {
+            return audioData
+        }
+        
+        android.util.Log.d("AudioCapture", "Resampling audio: ${originalSampleRate}Hz ${originalChannels}ch -> ${targetSampleRate}Hz ${targetChannels}ch")
+        
+        // Convert to 16-bit samples
+        val originalSamples = ShortArray(audioData.size / 2)
+        for (i in originalSamples.indices) {
+            val byteIndex = i * 2
+            originalSamples[i] = ((audioData[byteIndex + 1].toInt() shl 8) or (audioData[byteIndex].toInt() and 0xFF)).toShort()
+        }
+        
+        // Calculate resampling ratio
+        val sampleRatio = originalSampleRate.toDouble() / targetSampleRate.toDouble()
+        val originalFrames = originalSamples.size / originalChannels
+        val targetFrames = (originalFrames / sampleRatio).toInt()
+        
+        // Resample and convert to mono if needed
+        val targetSamples = ShortArray(targetFrames * targetChannels)
+        
+        for (i in 0 until targetFrames) {
+            val originalIndex = (i * sampleRatio).toInt()
+            if (originalIndex < originalFrames) {
+                if (originalChannels == 1 && targetChannels == 1) {
+                    // Mono to mono
+                    targetSamples[i] = originalSamples[originalIndex]
+                } else if (originalChannels == 2 && targetChannels == 1) {
+                    // Stereo to mono - average both channels
+                    val leftIndex = originalIndex * 2
+                    val rightIndex = leftIndex + 1
+                    if (rightIndex < originalSamples.size) {
+                        val avgSample = (originalSamples[leftIndex].toInt() + originalSamples[rightIndex].toInt()) / 2
+                        targetSamples[i] = avgSample.toShort()
+                    } else {
+                        targetSamples[i] = originalSamples[leftIndex]
+                    }
+                } else {
+                    // Other combinations - just take first channel
+                    targetSamples[i] = originalSamples[originalIndex * originalChannels]
+                }
+            }
+        }
+        
+        // Convert back to byte array
+        val resampledData = ByteArray(targetSamples.size * 2)
+        for (i in targetSamples.indices) {
+            val byteIndex = i * 2
+            resampledData[byteIndex] = (targetSamples[i].toInt() and 0xFF).toByte()
+            resampledData[byteIndex + 1] = ((targetSamples[i].toInt() shr 8) and 0xFF).toByte()
+        }
+        
+        android.util.Log.d("AudioCapture", "Resampling completed: ${audioData.size} bytes -> ${resampledData.size} bytes")
+        return resampledData
+    }
+    
+    /**
      * Extract audio as raw PCM data (optimized for APIs that accept PCM directly)
      */
     suspend fun extractAudioAsPCM(
@@ -525,14 +585,19 @@ class AudioCaptureService @Inject constructor(
             val normalizedAudio = normalizeAudioVolume(combinedAudio)
             android.util.Log.d("AudioCapture", "Audio normalization completed. Original size: ${combinedAudio.size}, Normalized size: ${normalizedAudio.size}")
 
-            // Create WAV file with correct sample rate
-            val header = createWavHeader(normalizedAudio.size, actualSampleRate, actualChannelCount)
+            // Resample to 16kHz mono for API compatibility
+            val resampledAudio = resampleAudio(normalizedAudio, actualSampleRate, actualChannelCount, SAMPLE_RATE, 1)
+            android.util.Log.d("AudioCapture", "Audio resampling completed. Normalized size: ${normalizedAudio.size}, Resampled size: ${resampledAudio.size}")
+
+            // Create WAV file with target sample rate (16kHz mono)
+            val header = createWavHeader(resampledAudio.size, SAMPLE_RATE, 1)
             android.util.Log.d("AudioCapture", "Writing WAV file to: ${outputFile.absolutePath}")
-            android.util.Log.d("AudioCapture", "Header size: ${header.size}, Audio data size: ${normalizedAudio.size}")
+            android.util.Log.d("AudioCapture", "Converted from source: ${actualSampleRate} Hz ${actualChannelCount}ch -> ${SAMPLE_RATE} Hz 1ch")
+            android.util.Log.d("AudioCapture", "Header size: ${header.size}, Audio data size: ${resampledAudio.size}")
             
             FileOutputStream(outputFile).use { fileOutputStream ->
                 fileOutputStream.write(header)
-                fileOutputStream.write(normalizedAudio)
+                fileOutputStream.write(resampledAudio)
                 fileOutputStream.flush()
                 fileOutputStream.getFD().sync() // Force sync to disk
             }
@@ -719,7 +784,7 @@ class AudioCaptureService @Inject constructor(
         
         // Create a small test audio data (1000 bytes)
         val testAudioData = ByteArray(1000) { (it % 256).toByte() }
-        val header = createWavHeader(testAudioData.size)
+        val header = createWavHeader(testAudioData.size, SAMPLE_RATE, 1)
         
         android.util.Log.d("AudioCapture", "Test header created: ${header.joinToString(" ") { "%02x".format(it) }}")
         
@@ -757,7 +822,7 @@ class AudioCaptureService @Inject constructor(
             val totalSamples = (sampleRate * durationMs / 1000).toInt()
             val dataSize = totalSamples * channels * bytesPerSample
             
-            val header = createWavHeader(dataSize)
+            val header = createWavHeader(dataSize, SAMPLE_RATE, 1)
             val fileOutputStream = FileOutputStream(outputFile)
             
             // Write WAV header
@@ -860,7 +925,7 @@ class AudioCaptureService @Inject constructor(
             
             // Create WAV file with proper header
             val totalDataSize = recordedData.sumOf { it.size }
-            val header = createWavHeader(totalDataSize)
+            val header = createWavHeader(totalDataSize, SAMPLE_RATE, 1)
             
             // Write header first
             fileOutputStream.write(header)

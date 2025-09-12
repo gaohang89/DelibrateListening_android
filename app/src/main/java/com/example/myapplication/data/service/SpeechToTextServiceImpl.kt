@@ -7,6 +7,7 @@ import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.Environment
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.myapplication.domain.service.SpeechRecognitionConfig
@@ -396,12 +397,16 @@ class SpeechToTextServiceImpl @Inject constructor(
                 val url = "https://vop.baidu.com/server_api"
                 Log.d(TAG, "Baidu API URL: $url")
                 
-                // Save extracted audio file immediately after extraction
-                val extractedFile = File(context.cacheDir, "extracted_audio_${System.currentTimeMillis()}.wav")
+                // Save extracted audio file for debugging - both in cache and Downloads
+                val timestamp = System.currentTimeMillis()
+                val extractedFile = File(context.cacheDir, "extracted_audio_${timestamp}.wav")
                 try {
                     extractedFile.writeBytes(audioData)
                     Log.d(TAG, "Step 1: Saved extracted audio to ${extractedFile.absolutePath}")
                     Log.d(TAG, "Step 1: Extracted audio size: ${audioData.size} bytes")
+                    
+                    // Also save to Downloads folder for easy access
+                    saveAudioToDownloads(audioData, "extracted_audio_${timestamp}.wav")
                     
                     // Log WAV header bytes for inspection
                     val headerBytes = audioData.take(44).map { String.format("%02X", it) }.joinToString(" ")
@@ -419,15 +424,24 @@ class SpeechToTextServiceImpl @Inject constructor(
                         if (audioData[i] != 0.toByte()) nonZeroBytes++
                     }
                     Log.d(TAG, "Step 1: Extracted file has $nonZeroBytes non-zero audio bytes in first 1000 audio bytes")
+                    
+                    // Analyze audio quality metrics
+                    analyzeAudioQuality(audioData)
+                    
                 } catch (e: Exception) {
                     Log.e(TAG, "Step 1: Failed to save extracted audio file", e)
                 }
                 
-                // Save audio data before API call
-                val preApiFile = File(context.cacheDir, "pre_api_audio_${System.currentTimeMillis()}.wav")
+                // Save audio data before API call (same as extracted, but for verification)
+                val preApiTimestamp = System.currentTimeMillis()
+                val preApiFile = File(context.cacheDir, "pre_api_audio_${preApiTimestamp}.wav")
                 try {
                     preApiFile.writeBytes(audioData)
                     Log.d(TAG, "Step 2: Saved pre-API audio to ${preApiFile.absolutePath}")
+                    
+                    // Also save to Downloads for comparison
+                    saveAudioToDownloads(audioData, "pre_api_audio_${preApiTimestamp}.wav")
+                    
                 } catch (e: Exception) {
                     Log.e(TAG, "Step 2: Failed to save pre-API audio file", e)
                 }
@@ -450,11 +464,17 @@ class SpeechToTextServiceImpl @Inject constructor(
                 }
                 
                 // Save JSON request body for debugging
-                val jsonFile = File(context.cacheDir, "api_request_${System.currentTimeMillis()}.json")
+                val jsonTimestamp = System.currentTimeMillis()
+                val jsonFile = File(context.cacheDir, "api_request_${jsonTimestamp}.json")
                 try {
-                    jsonFile.writeText(jsonBody.toString(2))
+                    val jsonString = jsonBody.toString(2)
+                    jsonFile.writeText(jsonString)
                     Log.d(TAG, "Step 3: Saved JSON request to ${jsonFile.absolutePath}")
-                    Log.d(TAG, "Step 3: JSON request size: ${jsonBody.toString().length} characters")
+                    Log.d(TAG, "Step 3: JSON request size: ${jsonString.length} characters")
+                    
+                    // Also save to Downloads for easy access
+                    saveJsonToDownloads(jsonString, "api_request_${jsonTimestamp}.json")
+                    
                 } catch (e: Exception) {
                     Log.e(TAG, "Step 3: Failed to save JSON request", e)
                 }
@@ -473,6 +493,14 @@ class SpeechToTextServiceImpl @Inject constructor(
                 
                 Log.d(TAG, "Baidu API response: $responseBody")
                 
+                // Save API response for debugging
+                try {
+                    saveJsonToDownloads(responseBody, "api_response_${jsonTimestamp}.json")
+                    Log.d(TAG, "Step 4: Saved API response to Downloads")
+                } catch (e: Exception) {
+                    Log.e(TAG, "Step 4: Failed to save API response", e)
+                }
+                
                 if (!response.isSuccessful) {
                     val errorMsg = "HTTP ${response.code}: ${response.message} - $responseBody"
                     Log.e(TAG, "Baidu API HTTP error: $errorMsg")
@@ -483,12 +511,27 @@ class SpeechToTextServiceImpl @Inject constructor(
                 if (jsonResponse.has("err_no") && jsonResponse.getInt("err_no") == 0) {
                     val result = jsonResponse.optJSONArray("result")?.getString(0) ?: ""
                     Log.d(TAG, "Recognition successful: $result")
+                    
+                    // Log summary of saved debug files
+                    Log.i(TAG, "🔍 DEBUG FILES SUMMARY:")
+                    Log.i(TAG, "   📁 Check Downloads folder for:")
+                    Log.i(TAG, "   🎵 extracted_audio_${timestamp}.wav - Original processed audio")
+                    Log.i(TAG, "   🎵 pre_api_audio_${preApiTimestamp}.wav - Audio sent to API")
+                    Log.i(TAG, "   📄 api_request_${jsonTimestamp}.json - API request payload")
+                    Log.i(TAG, "   📄 api_response_${jsonTimestamp}.json - API response")
+                    Log.i(TAG, "   💡 Compare audio files to check if quality degradation occurs during processing")
+                    
                     Pair(result, 1.0f) // Default confidence
                 } else {
                     val errorNo = jsonResponse.optInt("err_no", -1)
                     val errorMsg = jsonResponse.optString("err_msg", "Unknown error")
                     val fullError = "Baidu API error $errorNo: $errorMsg"
                     Log.e(TAG, fullError)
+                    
+                    // Still save debug files even on error
+                    Log.i(TAG, "🔍 DEBUG FILES SAVED (Error Case):")
+                    Log.i(TAG, "   📁 Check Downloads folder for debug files to analyze the issue")
+                    
                     throw Exception(fullError)
                 }
             } catch (e: Exception) {
@@ -845,6 +888,106 @@ class SpeechToTextServiceImpl @Inject constructor(
         
         Log.d(TAG, "Successfully created WAV from PCM: ${wavData.size} bytes (${pcmData.size} PCM + 44 header)")
         return wavData
+    }
+
+    /**
+     * Save audio file to Downloads folder for easy access and debugging
+     */
+    private fun saveAudioToDownloads(audioData: ByteArray, filename: String) {
+        try {
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (!downloadsDir.exists()) {
+                downloadsDir.mkdirs()
+            }
+            
+            val downloadFile = File(downloadsDir, filename)
+            downloadFile.writeBytes(audioData)
+            
+            Log.i(TAG, "✅ Audio file saved to Downloads: ${downloadFile.absolutePath}")
+            Log.i(TAG, "📁 You can now access the audio file at: ${downloadFile.absolutePath}")
+            
+        } catch (e: Exception) {
+            Log.e(TAG, "❌ Failed to save audio to Downloads folder", e)
+        }
+    }
+    
+    /**
+     * Save JSON data to Downloads folder for debugging
+     */
+    private fun saveJsonToDownloads(jsonData: String, filename: String) {
+        try {
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (!downloadsDir.exists()) {
+                downloadsDir.mkdirs()
+            }
+            
+            val downloadFile = File(downloadsDir, filename)
+            downloadFile.writeText(jsonData)
+            
+            Log.i(TAG, "✅ JSON file saved to Downloads: ${downloadFile.absolutePath}")
+            
+        } catch (e: Exception) {
+            Log.e(TAG, "❌ Failed to save JSON to Downloads folder", e)
+        }
+    }
+    
+    /**
+     * Analyze audio quality metrics for debugging
+     */
+    private fun analyzeAudioQuality(audioData: ByteArray) {
+        try {
+            if (audioData.size < 44) {
+                Log.w(TAG, "⚠️ Audio file too small for analysis")
+                return
+            }
+            
+            // Skip WAV header (44 bytes) and analyze audio content
+            val audioContent = audioData.drop(44)
+            
+            // Calculate RMS (Root Mean Square) for volume analysis
+            var sumSquares = 0.0
+            var maxAmplitude = 0
+            var minAmplitude = 0
+            var silentSamples = 0
+            
+            for (i in audioContent.indices step 2) {
+                if (i + 1 < audioContent.size) {
+                    // Convert 16-bit PCM sample (little-endian)
+                    val sample = (audioContent[i].toInt() and 0xFF) or 
+                                ((audioContent[i + 1].toInt() and 0xFF) shl 8)
+                    val signedSample = if (sample > 32767) sample - 65536 else sample
+                    
+                    sumSquares += (signedSample * signedSample).toDouble()
+                    maxAmplitude = maxOf(maxAmplitude, kotlin.math.abs(signedSample))
+                    minAmplitude = minOf(minAmplitude, kotlin.math.abs(signedSample))
+                    
+                    if (kotlin.math.abs(signedSample) < 100) { // Very quiet threshold
+                        silentSamples++
+                    }
+                }
+            }
+            
+            val numSamples = audioContent.size / 2
+            val rms = kotlin.math.sqrt(sumSquares / numSamples)
+            val silencePercentage = (silentSamples.toDouble() / numSamples) * 100
+            
+            Log.i(TAG, "🔊 Audio Quality Analysis:")
+            Log.i(TAG, "   📊 RMS Level: ${String.format("%.2f", rms)} (higher = louder)")
+            Log.i(TAG, "   📈 Max Amplitude: $maxAmplitude / 32767 (${String.format("%.1f", (maxAmplitude.toDouble() / 32767) * 100)}%)")
+            Log.i(TAG, "   🔇 Silence: ${String.format("%.1f", silencePercentage)}% of samples")
+            Log.i(TAG, "   📏 Duration: ~${String.format("%.1f", numSamples / 16000.0)} seconds")
+            
+            // Quality assessment
+            when {
+                rms < 100 -> Log.w(TAG, "⚠️ Audio seems very quiet - may affect recognition quality")
+                rms > 10000 -> Log.w(TAG, "⚠️ Audio seems very loud - may be clipped")
+                silencePercentage > 80 -> Log.w(TAG, "⚠️ Audio contains mostly silence - may affect recognition")
+                else -> Log.i(TAG, "✅ Audio quality appears acceptable")
+            }
+            
+        } catch (e: Exception) {
+            Log.e(TAG, "❌ Failed to analyze audio quality", e)
+        }
     }
 
     companion object {
