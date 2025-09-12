@@ -30,7 +30,7 @@ class AudioCaptureService @Inject constructor(
         private const val SAMPLE_RATE = 16000  // Changed to 16kHz for better speech recognition compatibility
         private const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
         private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
-        private const val DEFAULT_DURATION_MS = 50000L // 10 seconds
+        private const val DEFAULT_DURATION_MS = 50000L // 50 seconds
         private const val BUFFER_SIZE_FACTOR = 2
     }
     
@@ -44,8 +44,8 @@ class AudioCaptureService @Inject constructor(
     suspend fun captureAudioSnippet(
         exoPlayer: ExoPlayer,
         durationMs: Long = DEFAULT_DURATION_MS,
-        beforeCurrentMs: Long = 3000L,
-        afterCurrentMs: Long = 7000L
+        beforeCurrentMs: Long = 49000L, // 20 seconds before current position
+        afterCurrentMs: Long = 1000L   // 30 seconds after current position (total: 50 seconds)
     ): Flow<AudioCaptureResult> = flow {
         emit(AudioCaptureResult.Started)
         
@@ -409,8 +409,8 @@ class AudioCaptureService @Inject constructor(
     suspend fun extractAudioAsPCM(
         exoPlayer: ExoPlayer,
         durationMs: Long = DEFAULT_DURATION_MS,
-        beforeCurrentMs: Long = 3000L,
-        afterCurrentMs: Long = 7000L
+        beforeCurrentMs: Long = 49000L, // 20 seconds before current position
+        afterCurrentMs: Long = 1000L   // 30 seconds after current position (total: 50 seconds)
     ): ByteArray? = withContext(Dispatchers.IO) {
         try {
             val currentPosition = exoPlayer.currentPosition
