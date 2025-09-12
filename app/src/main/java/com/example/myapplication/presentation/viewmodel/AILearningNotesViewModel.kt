@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.myapplication.domain.model.AILearningNote
 import com.example.myapplication.domain.repository.AILearningNotesRepository
+import com.example.myapplication.domain.repository.AudioPlayerRepository
 import com.example.myapplication.domain.service.TextToSpeechResult
 import com.example.myapplication.domain.usecase.TextToSpeechUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,7 +29,8 @@ data class AILearningNotesUiState(
 @HiltViewModel
 class AILearningNotesViewModel @Inject constructor(
     private val notesRepository: AILearningNotesRepository,
-    private val textToSpeechUseCase: TextToSpeechUseCase
+    private val textToSpeechUseCase: TextToSpeechUseCase,
+    private val audioPlayerRepository: AudioPlayerRepository
 ) : ViewModel() {
     
     private val _uiState = MutableStateFlow(AILearningNotesUiState())
@@ -245,6 +247,34 @@ class AILearningNotesViewModel @Inject constructor(
     
     fun clearError() {
         _uiState.update { it.copy(error = null) }
+    }
+    
+    fun replayFromTimestamp(noteId: String) {
+        viewModelScope.launch {
+            try {
+                val note = _uiState.value.notes.find { it.id == noteId }
+                if (note != null) {
+                    // Seek to the timestamp in the audio player
+                    val seekResult = audioPlayerRepository.seekTo(note.audioTimestamp)
+                    if (seekResult.isSuccess) {
+                        // Start playback from the timestamp
+                        audioPlayerRepository.play()
+                    } else {
+                        _uiState.update { 
+                            it.copy(error = "Failed to seek to timestamp: ${seekResult.exceptionOrNull()?.message}")
+                        }
+                    }
+                } else {
+                    _uiState.update { 
+                        it.copy(error = "Note not found")
+                    }
+                }
+            } catch (exception: Exception) {
+                _uiState.update { 
+                    it.copy(error = "Failed to replay from timestamp: ${exception.message}")
+                }
+            }
+        }
     }
     
     private fun filterNotes(

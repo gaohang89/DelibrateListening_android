@@ -44,8 +44,9 @@ class AudioCaptureService @Inject constructor(
     suspend fun captureAudioSnippet(
         exoPlayer: ExoPlayer,
         durationMs: Long = DEFAULT_DURATION_MS,
-        beforeCurrentMs: Long = 49000L, // 20 seconds before current position
-        afterCurrentMs: Long = 1000L   // 30 seconds after current position (total: 50 seconds)
+        beforeCurrentMs: Long = 20000L, // 20 seconds before current position
+        afterCurrentMs: Long = 1000L,   // 30 seconds after current position (total: 50 seconds)
+        preCalculatedStartPosition: Long? = null // Use pre-calculated timestamp if provided
     ): Flow<AudioCaptureResult> = flow {
         emit(AudioCaptureResult.Started)
         
@@ -53,12 +54,24 @@ class AudioCaptureService @Inject constructor(
         testWavHeaderCreation()
         
         try {
-            // Get current position on main thread (ExoPlayer requirement)
-            val currentPosition = withContext(Dispatchers.Main) {
-                exoPlayer.currentPosition
+            val startPosition: Long
+            val endPosition: Long
+            
+            if (preCalculatedStartPosition != null) {
+                // Use pre-calculated timestamp (more accurate for button click timing)
+                // Extract 20 seconds from the pre-calculated start position
+                startPosition = preCalculatedStartPosition
+                endPosition = startPosition + 20000L // Extract exactly 20 seconds from start position
+                android.util.Log.d("AudioCapture", "Using pre-calculated startPosition: $startPosition, endPosition: $endPosition")
+            } else {
+                // Fallback to current position calculation
+                val currentPosition = withContext(Dispatchers.Main) {
+                    exoPlayer.currentPosition
+                }
+                startPosition = (currentPosition - beforeCurrentMs).coerceAtLeast(0)
+                endPosition = currentPosition + afterCurrentMs
+                android.util.Log.d("AudioCapture", "Calculated startPosition from current: $startPosition")
             }
-            val startPosition = (currentPosition - beforeCurrentMs).coerceAtLeast(0)
-            val endPosition = currentPosition + afterCurrentMs
             
             emit(AudioCaptureResult.Processing(0.2f))
             
@@ -409,7 +422,7 @@ class AudioCaptureService @Inject constructor(
     suspend fun extractAudioAsPCM(
         exoPlayer: ExoPlayer,
         durationMs: Long = DEFAULT_DURATION_MS,
-        beforeCurrentMs: Long = 49000L, // 20 seconds before current position
+        beforeCurrentMs: Long = 20000L, // 20 seconds before current position
         afterCurrentMs: Long = 1000L   // 30 seconds after current position (total: 50 seconds)
     ): ByteArray? = withContext(Dispatchers.IO) {
         try {

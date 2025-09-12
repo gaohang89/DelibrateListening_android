@@ -68,18 +68,23 @@ class AIButtonUseCase @Inject constructor(
         durationMs: Long = 50000L // 50 seconds for longer audio extraction
     ): Flow<AILearningWorkflowResult> = flow {
         android.util.Log.d("AIButtonUseCase", "Starting AI learning workflow")
+        
+        // Capture timestamp immediately at the moment AI button is clicked
+        val currentPosition = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            exoPlayer.currentPosition
+        }
+        // Calculate start position as 20 seconds before button click
+        val startPosition = (currentPosition - 20000L).coerceAtLeast(0)
+        val endPosition = startPosition + 20000L // 20 seconds from start position
+        
+        android.util.Log.d("AIButtonUseCase", "Timestamp captured - currentPosition: $currentPosition, startPosition: $startPosition, endPosition: $endPosition")
+        
         emit(AILearningWorkflowResult.Started)
         
         try {
             // Step 1: Try PCM extraction first (optimization)
             android.util.Log.d("AIButtonUseCase", "Attempting PCM extraction for optimization")
             emit(AILearningWorkflowResult.CapturingAudio)
-            
-            val currentPosition = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                exoPlayer.currentPosition
-            }
-            val startPosition = (currentPosition - 3000L).coerceAtLeast(0)
-            val endPosition = currentPosition + 7000L
             
             // Try PCM extraction first
             val pcmData = audioCaptureService.extractAudioAsPCM(
@@ -90,9 +95,9 @@ class AIButtonUseCase @Inject constructor(
             )
             
             if (pcmData != null) {
-                android.util.Log.d("AIButtonUseCase", "PCM extraction successful, using optimized path")
+                android.util.Log.d("AIButtonUseCase", "PCM extraction successful, using optimized path with timestamp: $startPosition")
                 // Use PCM data directly
-                executeWorkflowWithPCMData(pcmData, useLocalFirst).collect { result ->
+                executeWorkflowWithPCMData(pcmData, useLocalFirst, startPosition).collect { result ->
                     android.util.Log.d("AIButtonUseCase", "PCM workflow result: $result")
                     emit(result)
                 }
@@ -101,7 +106,11 @@ class AIButtonUseCase @Inject constructor(
                 // Fallback to original WAV method
                 var audioFile: File? = null
                 
-                audioCaptureService.captureAudioSnippet(exoPlayer, durationMs).collect { captureResult ->
+                audioCaptureService.captureAudioSnippet(
+                    exoPlayer = exoPlayer, 
+                    durationMs = 20000L, // Extract exactly 20 seconds
+                    preCalculatedStartPosition = startPosition
+                ).collect { captureResult ->
                     android.util.Log.d("AIButtonUseCase", "Audio capture result: $captureResult")
                     when (captureResult) {
                         is com.example.myapplication.data.service.AudioCaptureResult.Success -> {
@@ -126,8 +135,8 @@ class AIButtonUseCase @Inject constructor(
                 }
                 
                 // Continue with existing workflow
-                android.util.Log.d("AIButtonUseCase", "Starting workflow with audio file: ${audioFile.absolutePath}")
-                executeWorkflowWithAudioFile(audioFile!!, useLocalFirst).collect { result ->
+                android.util.Log.d("AIButtonUseCase", "Starting workflow with audio file: ${audioFile.absolutePath}, timestamp: $startPosition")
+                executeWorkflowWithAudioFile(audioFile!!, useLocalFirst, startPosition).collect { result ->
                     android.util.Log.d("AIButtonUseCase", "Workflow result: $result")
                     emit(result)
                 }
@@ -144,7 +153,8 @@ class AIButtonUseCase @Inject constructor(
      */
     private suspend fun executeWorkflowWithPCMData(
         pcmData: ByteArray,
-        useLocalFirst: Boolean = true
+        useLocalFirst: Boolean = true,
+        audioTimestamp: Long = 0L
     ): Flow<AILearningWorkflowResult> = flow {
         try {
             // Step 1: Speech Recognition with PCM data
@@ -181,7 +191,7 @@ class AIButtonUseCase @Inject constructor(
             }
             
             // Continue with AI processing and TTS (same as original workflow)
-             continueWorkflowAfterSpeechRecognition(transcribedText).collect { result ->
+             continueWorkflowAfterSpeechRecognition(transcribedText, null, audioTimestamp).collect { result ->
                  emit(result)
              }
             
@@ -195,7 +205,8 @@ class AIButtonUseCase @Inject constructor(
      */
     suspend fun executeWorkflowWithAudioFile(
         audioFile: File,
-        useLocalFirst: Boolean = true
+        useLocalFirst: Boolean = true,
+        audioTimestamp: Long = 0L
     ): Flow<AILearningWorkflowResult> = flow {
         try {
             // Step 1: Speech Recognition
@@ -232,7 +243,7 @@ class AIButtonUseCase @Inject constructor(
              }
              
              // Continue with AI processing and TTS
-             continueWorkflowAfterSpeechRecognition(transcribedText, audioFile).collect { result ->
+             continueWorkflowAfterSpeechRecognition(transcribedText, audioFile, audioTimestamp).collect { result ->
                  emit(result)
              }
             
@@ -246,7 +257,8 @@ class AIButtonUseCase @Inject constructor(
       */
      private suspend fun continueWorkflowAfterSpeechRecognition(
          transcribedText: String,
-         audioFile: File? = null
+         audioFile: File? = null,
+         audioTimestamp: Long = 0L
      ): Flow<AILearningWorkflowResult> = flow {
         // Step 2: AI Processing
         emit(AILearningWorkflowResult.ProcessingAI)
@@ -314,7 +326,7 @@ class AIButtonUseCase @Inject constructor(
         val note = AILearningNote(
              id = UUID.randomUUID().toString(),
              audioFileName = audioFile?.name ?: "PCM_DATA",
-             audioTimestamp = System.currentTimeMillis(),
+             audioTimestamp = audioTimestamp,
              originalText = transcribedText,
              aiPrompt = "Explain this: $transcribedText",
              aiResponse = aiExplanation,

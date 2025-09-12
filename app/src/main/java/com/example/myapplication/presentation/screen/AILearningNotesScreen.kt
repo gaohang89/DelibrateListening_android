@@ -107,7 +107,8 @@ fun AILearningNotesScreen(
                         onNoteClick = viewModel::selectNote,
                         onToggleFavorite = viewModel::toggleNoteFavorite,
                         onDeleteNote = viewModel::deleteNote,
-                        onPlayAudio = viewModel::playNoteAudio
+                        onPlayAudio = viewModel::playNoteAudio,
+                        onReplayFromTimestamp = viewModel::replayFromTimestamp
                     )
                 }
             }
@@ -124,7 +125,8 @@ fun AILearningNotesScreen(
                 viewModel.deleteNote(note.id)
                 viewModel.clearSelectedNote()
             },
-            onPlayAudio = { viewModel.playNoteAudio(note.id) }
+            onPlayAudio = { viewModel.playNoteAudio(note.id) },
+            onReplayFromTimestamp = { viewModel.replayFromTimestamp(note.id) }
         )
     }
 }
@@ -226,7 +228,8 @@ private fun NotesListSection(
     onNoteClick: (AILearningNote) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onDeleteNote: (String) -> Unit,
-    onPlayAudio: (String) -> Unit
+    onPlayAudio: (String) -> Unit,
+    onReplayFromTimestamp: (String) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -239,7 +242,8 @@ private fun NotesListSection(
                 onClick = { onNoteClick(note) },
                 onToggleFavorite = { onToggleFavorite(note.id) },
                 onDelete = { onDeleteNote(note.id) },
-                onPlayAudio = { onPlayAudio(note.id) }
+                onPlayAudio = { onPlayAudio(note.id) },
+                onReplayFromTimestamp = { onReplayFromTimestamp(note.id) }
             )
         }
     }
@@ -251,7 +255,8 @@ private fun NoteCard(
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDelete: () -> Unit,
-    onPlayAudio: () -> Unit
+    onPlayAudio: () -> Unit,
+    onReplayFromTimestamp: () -> Unit
 ) {
     Card(
         modifier = Modifier
@@ -295,6 +300,17 @@ private fun NoteCard(
                         )
                     }
                     
+                    // Timestamp replay button
+                    IconButton(
+                        onClick = onReplayFromTimestamp
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Replay,
+                            contentDescription = "Replay from Timestamp",
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                    
                     IconButton(onClick = onDelete) {
                         Icon(
                             Icons.Default.Delete,
@@ -312,6 +328,13 @@ private fun NoteCard(
                 text = note.createdAt.format(DateTimeFormatter.ofPattern("MMM dd, yyyy 'at' HH:mm")),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            
+            // Display audio timestamp
+            Text(
+                text = "Audio Timestamp: ${formatAudioTimestamp(note.audioTimestamp)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
             )
             
             Spacer(modifier = Modifier.height(8.dp))
@@ -497,7 +520,8 @@ private fun NoteDetailDialog(
     onDismiss: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDelete: () -> Unit,
-    onPlayAudio: () -> Unit
+    onPlayAudio: () -> Unit,
+    onReplayFromTimestamp: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -531,6 +555,13 @@ private fun NoteDetailDialog(
                         text = note.createdAt.format(DateTimeFormatter.ofPattern("MMMM dd, yyyy 'at' HH:mm:ss")),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    
+                    // Audio Timestamp
+                    Text(
+                        text = "Audio Timestamp: ${formatAudioTimestamp(note.audioTimestamp)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
                     )
                     
                     Spacer(modifier = Modifier.height(16.dp))
@@ -607,6 +638,18 @@ private fun NoteDetailDialog(
                 
                 Spacer(modifier = Modifier.width(8.dp))
                 
+                TextButton(onClick = onReplayFromTimestamp) {
+                    Icon(
+                        Icons.Default.Replay,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Replay")
+                }
+                
+                Spacer(modifier = Modifier.width(8.dp))
+                
                 Button(onClick = onDismiss) {
                     Text("Close")
                 }
@@ -629,4 +672,11 @@ private fun NoteDetailDialog(
             }
         }
     )
+}
+
+private fun formatAudioTimestamp(timestampMs: Long): String {
+    val totalSeconds = timestampMs / 1000
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return String.format("%02d:%02d", minutes, seconds)
 }

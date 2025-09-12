@@ -79,7 +79,7 @@ class AIButtonUseCaseTest {
         aiButtonUseCase.executeAILearningWorkflow(
             exoPlayer = exoPlayer,
             useLocalFirst = true,
-            durationMs = 50000L
+            durationMs = 20000L
         ).collect { result ->
             resultsList.add(result)
         }
@@ -242,7 +242,7 @@ class AIButtonUseCaseTest {
             AudioCaptureResult.Processing(0.5f),
             AudioCaptureResult.Success(
                 audioFile = testAudioFile,
-                durationMs = 50000L,
+                durationMs = 20000L,
                 startPositionMs = 25000L
             )
         )
