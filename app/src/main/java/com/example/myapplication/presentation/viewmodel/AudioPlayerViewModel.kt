@@ -209,6 +209,29 @@ class AudioPlayerViewModel @Inject constructor(
                     return@launch
                 }
                 
+                // Rewind by the same duration that AI will extract (20 seconds)
+                // This ensures the user hears the content that will be analyzed
+                val extractionDurationMs = 20000L // Same as AIButtonUseCase extraction duration
+                android.util.Log.d("AI_DEBUG", "Rewinding by ${extractionDurationMs}ms before AI processing")
+                
+                try {
+                    val configuration = configurationRepository.getConfiguration().first()
+                    val rewindSpeed = configuration.rewindSpeed
+                    previousButtonUseCase(extractionDurationMs, rewindSpeed)
+                    android.util.Log.d("AI_DEBUG", "Rewind completed successfully")
+                } catch (e: Exception) {
+                    android.util.Log.e("AI_DEBUG", "Rewind failed: ${e.message}")
+                    _uiState.value = currentState.copy(
+                        error = "❌ Failed to rewind audio: ${e.message}",
+                        aiProcessingStatus = null
+                    )
+                    return@launch
+                }
+                
+                // Get current position after rewind for extraction
+                val currentPositionAfterRewind = exoPlayer.currentPosition
+                android.util.Log.d("AI_DEBUG", "Current position after rewind: ${currentPositionAfterRewind}ms")
+                
                 // Set AI processing state
                 _uiState.value = currentState.copy(
                     isAIProcessing = true,
@@ -217,11 +240,12 @@ class AudioPlayerViewModel @Inject constructor(
                     showSuccessMessage = false
                 )
                 
-                // Execute AI workflow
+                // Execute AI workflow with the post-rewind position
                 aiButtonUseCase.executeAILearningWorkflow(
                     exoPlayer = exoPlayer,
                     useLocalFirst = false, // Use OpenAI since we fixed the config
-                    durationMs = 50000L // 50 seconds for longer audio extraction
+                    durationMs = 50000L, // 50 seconds for longer audio extraction
+                    startPosition = currentPositionAfterRewind // Pass the position after rewind
                 ).collect { result ->
                     android.util.Log.d("AI_DEBUG", "Received workflow result: $result")
                     when (result) {

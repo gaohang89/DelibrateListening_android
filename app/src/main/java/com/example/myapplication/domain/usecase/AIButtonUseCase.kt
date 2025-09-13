@@ -65,19 +65,28 @@ class AIButtonUseCase @Inject constructor(
     suspend fun executeAILearningWorkflow(
         exoPlayer: ExoPlayer,
         useLocalFirst: Boolean = true,
-        durationMs: Long = 50000L // 50 seconds for longer audio extraction
+        durationMs: Long = 50000L, // 50 seconds for longer audio extraction
+        startPosition: Long? = null // Optional pre-calculated start position after rewind
     ): Flow<AILearningWorkflowResult> = flow {
         android.util.Log.d("AIButtonUseCase", "Starting AI learning workflow")
         
-        // Capture timestamp immediately at the moment AI button is clicked
-        val currentPosition = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-            exoPlayer.currentPosition
-        }
-        // Calculate start position as 20 seconds before button click
-        val startPosition = (currentPosition - 20000L).coerceAtLeast(0)
-        val endPosition = startPosition + 20000L // 20 seconds from start position
+        val extractionStartPosition: Long
+        val extractionEndPosition: Long
         
-        android.util.Log.d("AIButtonUseCase", "Timestamp captured - currentPosition: $currentPosition, startPosition: $startPosition, endPosition: $endPosition")
+        if (startPosition != null) {
+            // Use the provided start position (after rewind)
+            extractionStartPosition = startPosition
+            extractionEndPosition = startPosition + 20000L // Extract 20 seconds from the rewound position
+            android.util.Log.d("AIButtonUseCase", "Using provided startPosition: $extractionStartPosition, endPosition: $extractionEndPosition")
+        } else {
+            // Fallback: capture current position and calculate backward (legacy behavior)
+            val currentPosition = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                exoPlayer.currentPosition
+            }
+            extractionStartPosition = (currentPosition - 20000L).coerceAtLeast(0)
+            extractionEndPosition = extractionStartPosition + 20000L
+            android.util.Log.d("AIButtonUseCase", "Fallback - currentPosition: $currentPosition, startPosition: $extractionStartPosition, endPosition: $extractionEndPosition")
+        }
         
         emit(AILearningWorkflowResult.Started)
         
@@ -95,9 +104,9 @@ class AIButtonUseCase @Inject constructor(
             )
             
             if (pcmData != null) {
-                android.util.Log.d("AIButtonUseCase", "PCM extraction successful, using optimized path with timestamp: $startPosition")
+                android.util.Log.d("AIButtonUseCase", "PCM extraction successful, using optimized path with timestamp: $extractionStartPosition")
                 // Use PCM data directly
-                executeWorkflowWithPCMData(pcmData, useLocalFirst, startPosition).collect { result ->
+                executeWorkflowWithPCMData(pcmData, useLocalFirst, extractionStartPosition).collect { result ->
                     android.util.Log.d("AIButtonUseCase", "PCM workflow result: $result")
                     emit(result)
                 }
@@ -109,7 +118,7 @@ class AIButtonUseCase @Inject constructor(
                 audioCaptureService.captureAudioSnippet(
                     exoPlayer = exoPlayer, 
                     durationMs = 20000L, // Extract exactly 20 seconds
-                    preCalculatedStartPosition = startPosition
+                    preCalculatedStartPosition = extractionStartPosition
                 ).collect { captureResult ->
                     android.util.Log.d("AIButtonUseCase", "Audio capture result: $captureResult")
                     when (captureResult) {
@@ -135,8 +144,8 @@ class AIButtonUseCase @Inject constructor(
                 }
                 
                 // Continue with existing workflow
-                android.util.Log.d("AIButtonUseCase", "Starting workflow with audio file: ${audioFile.absolutePath}, timestamp: $startPosition")
-                executeWorkflowWithAudioFile(audioFile!!, useLocalFirst, startPosition).collect { result ->
+                android.util.Log.d("AIButtonUseCase", "Starting workflow with audio file: ${audioFile.absolutePath}, timestamp: $extractionStartPosition")
+                executeWorkflowWithAudioFile(audioFile!!, useLocalFirst, extractionStartPosition).collect { result ->
                     android.util.Log.d("AIButtonUseCase", "Workflow result: $result")
                     emit(result)
                 }
