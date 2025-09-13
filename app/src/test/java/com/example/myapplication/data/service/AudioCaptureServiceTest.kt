@@ -14,6 +14,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.Assert.*
+import com.example.myapplication.domain.constants.AppConstants
 import java.io.File
 
 /**
@@ -38,7 +39,7 @@ class AudioCaptureServiceTest {
         
         // Mock ExoPlayer
         every { exoPlayer.isPlaying } returns true
-        every { exoPlayer.currentPosition } returns 10000L // 10 seconds
+        every { exoPlayer.currentPosition } returns AppConstants.Capture.TEST_POSITION_10S_MS // 10 seconds
         every { exoPlayer.duration } returns 60000L // 60 seconds
         
         // Mock output file
@@ -62,7 +63,7 @@ class AudioCaptureServiceTest {
         every { exoPlayer.isPlaying } returns false
         
         // Act
-        val results = audioCaptureService.captureAudioSnippet(exoPlayer, 5000L).toList()
+        val results = audioCaptureService.captureAudioSnippet(exoPlayer, AppConstants.Capture.TEST_DURATION_5S_MS).toList()
         
         // Assert
         assertTrue("Should emit error when player is not playing", 
@@ -74,7 +75,7 @@ class AudioCaptureServiceTest {
         // Arrange
         every { exoPlayer.currentPosition } returns 55000L // 55 seconds
         every { exoPlayer.duration } returns 60000L // 60 seconds
-        val requestedDuration = 10000L // 10 seconds (would go beyond end)
+        val requestedDuration = AppConstants.Capture.TEST_POSITION_10S_MS // 10 seconds (would go beyond end)
         
         // Act
         val results = audioCaptureService.captureAudioSnippet(exoPlayer, requestedDuration).toList()
@@ -87,9 +88,9 @@ class AudioCaptureServiceTest {
     @Test
     fun `captureAudioSnippet should handle valid capture request`() = runTest {
         // Arrange
-        every { exoPlayer.currentPosition } returns 10000L // 10 seconds
+        every { exoPlayer.currentPosition } returns AppConstants.Capture.TEST_POSITION_10S_MS // 10 seconds
         every { exoPlayer.duration } returns 60000L // 60 seconds
-        val requestedDuration = 5000L // 5 seconds
+        val requestedDuration = AppConstants.Capture.TEST_DURATION_5S_MS // 5 seconds
         
         // Act
         val results = mutableListOf<AudioCaptureResult>()
@@ -127,7 +128,7 @@ class AudioCaptureServiceTest {
     @Test
     fun `captureAudioSnippet should handle negative duration`() = runTest {
         // Arrange
-        val negativeDuration = -1000L
+        val negativeDuration = AppConstants.Capture.TEST_NEGATIVE_DURATION_1S_MS
         
         // Act
         val results = audioCaptureService.captureAudioSnippet(exoPlayer, negativeDuration).toList()
@@ -144,7 +145,7 @@ class AudioCaptureServiceTest {
         val newService = AudioCaptureService(context)
         
         // Act
-        val results = newService.recordLiveAudio(5000L).toList()
+        val results = newService.recordLiveAudio(AppConstants.Capture.TEST_DURATION_5S_MS).toList()
         
         // Assert
         assertTrue("Should emit error when permission is denied", 
@@ -154,7 +155,7 @@ class AudioCaptureServiceTest {
     @Test
     fun `recordLiveAudio should handle valid recording request`() = runTest {
         // Arrange
-        val duration = 3000L // 3 seconds
+        val duration = AppConstants.Capture.TEST_DURATION_3S_MS // 3 seconds
         
         // Act
         val results = mutableListOf<AudioCaptureResult>()
@@ -190,7 +191,7 @@ class AudioCaptureServiceTest {
     @Test
     fun `recordLiveAudio should handle negative duration`() = runTest {
         // Arrange
-        val negativeDuration = -2000L
+        val negativeDuration = AppConstants.Capture.TEST_NEGATIVE_DURATION_2S_MS
         
         // Act
         val results = audioCaptureService.recordLiveAudio(negativeDuration).toList()
@@ -246,7 +247,7 @@ class AudioCaptureServiceTest {
         every { outputFile.createNewFile() } returns false
         
         // Act
-        val results = audioCaptureService.captureAudioSnippet(exoPlayer, 5000L).toList()
+        val results = audioCaptureService.captureAudioSnippet(exoPlayer, AppConstants.Capture.TEST_DURATION_5S_MS).toList()
         
         // Assert
         assertTrue("Should emit error when file creation fails", 
@@ -260,7 +261,7 @@ class AudioCaptureServiceTest {
         every { outputFile.createNewFile() } returns false
         
         // Act
-        val results = audioCaptureService.recordLiveAudio(3000L).toList()
+        val results = audioCaptureService.recordLiveAudio(AppConstants.Capture.TEST_DURATION_3S_MS).toList()
         
         // Assert
         assertTrue("Should emit error when file creation fails", 
@@ -275,7 +276,7 @@ class AudioCaptureServiceTest {
         // Act
         val results = mutableListOf<AudioCaptureResult>()
         try {
-            audioCaptureService.captureAudioSnippet(exoPlayer, 5000L).collect { result ->
+            audioCaptureService.captureAudioSnippet(exoPlayer, AppConstants.Capture.TEST_DURATION_5S_MS).collect { result ->
                 results.add(result)
                 if (results.size >= 1) {
                     throw Exception("Test completion")
@@ -311,7 +312,7 @@ class AudioCaptureServiceTest {
         val results2 = mutableListOf<AudioCaptureResult>()
         
         try {
-            audioCaptureService.captureAudioSnippet(exoPlayer, 3000L).collect { result ->
+            audioCaptureService.captureAudioSnippet(exoPlayer, AppConstants.Capture.TEST_DURATION_3S_MS).collect { result ->
                 results1.add(result)
                 if (results1.size >= 1) throw Exception("Test completion")
             }
@@ -320,7 +321,7 @@ class AudioCaptureServiceTest {
         }
         
         try {
-            audioCaptureService.recordLiveAudio(3000L).collect { result ->
+            audioCaptureService.recordLiveAudio(AppConstants.Capture.TEST_DURATION_3S_MS).collect { result ->
                 results2.add(result)
                 if (results2.size >= 1) throw Exception("Test completion")
             }

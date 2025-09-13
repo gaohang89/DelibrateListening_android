@@ -148,7 +148,7 @@ class AudioPlayerViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val configuration = configurationRepository.getConfiguration().first()
-                val rewindTimeMs = configuration.rewindTimeSeconds * 1000L
+                val rewindTimeMs = configuration.rewindTimeSeconds * AppConstants.Time.MS_PER_SECOND
                 val rewindSpeed = configuration.rewindSpeed
                 previousButtonUseCase(rewindTimeMs, rewindSpeed)
             } catch (e: Exception) {

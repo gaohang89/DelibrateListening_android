@@ -21,6 +21,7 @@ import org.junit.Test
 import org.junit.Assert.*
 import java.io.File
 import java.time.LocalDateTime
+import com.example.myapplication.domain.constants.AppConstants
 
 /**
  * Unit tests for AIButtonUseCase.
@@ -61,7 +62,7 @@ class AIButtonUseCaseTest {
         every { testAudioFile.exists() } returns true
         every { testAudioOutputFile.name } returns "test_output.wav"
         every { testAudioOutputFile.absolutePath } returns "/test/path/test_audio_output.wav"
-        every { exoPlayer.currentPosition } returns 30000L
+        every { exoPlayer.currentPosition } returns AppConstants.Capture.TEST_CURRENT_POSITION_MS
     }
     
     @After
@@ -79,7 +80,7 @@ class AIButtonUseCaseTest {
         aiButtonUseCase.executeAILearningWorkflow(
             exoPlayer = exoPlayer,
             useLocalFirst = true,
-            durationMs = 20000L
+            durationMs = AppConstants.Capture.EXTRACTION_DURATION_MS
         ).collect { result ->
             resultsList.add(result)
         }
@@ -95,7 +96,7 @@ class AIButtonUseCaseTest {
         assertTrue("Should complete successfully", results.any { it is AILearningWorkflowResult.Success })
         
         // Verify all services were called
-        coVerify { audioCaptureService.captureAudioSnippet(exoPlayer, 10000L) }
+        coVerify { audioCaptureService.captureAudioSnippet(exoPlayer, AppConstants.Capture.AUDIO_SNIPPET_DURATION_MS) }
         coVerify { speechToTextService.transcribeAudio(testAudioFile, true) }
         coVerify { aiService.generateExplanation(testText, null, useLocalFirst = true) }
         coVerify { textToSpeechService.synthesizeSpeech(testExplanation, true, true) }
@@ -242,8 +243,8 @@ class AIButtonUseCaseTest {
             AudioCaptureResult.Processing(0.5f),
             AudioCaptureResult.Success(
                 audioFile = testAudioFile,
-                durationMs = 20000L,
-                startPositionMs = 25000L
+                durationMs = AppConstants.Capture.EXTRACTION_DURATION_MS,
+                startPositionMs = AppConstants.Capture.TEST_START_POSITION_MS
             )
         )
     }

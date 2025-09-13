@@ -178,7 +178,7 @@ class TTSDebugger(private val context: Context) {
             }
             
             // Wait for initialization
-            val result = withTimeoutOrNull(10000L) {
+            val result = withTimeoutOrNull(AppConstants.Timeouts.TTS_INITIALIZATION_TIMEOUT_MS) {
                 while (!initSuccess && initError == null) {
                     delay(100)
                 }
@@ -241,7 +241,7 @@ class TTSDebugger(private val context: Context) {
             }
             
             // Wait for TTS to be ready
-            withTimeoutOrNull(5000L) {
+            withTimeoutOrNull(AppConstants.Timeouts.DEFAULT_TIMEOUT_MS) {
                 while (!ttsReady) {
                     delay(100)
                 }
@@ -293,7 +293,7 @@ class TTSDebugger(private val context: Context) {
             
             if (speakResult == TextToSpeech.SUCCESS) {
                 // Wait for synthesis to complete
-                val result = withTimeoutOrNull(15000L) {
+                val result = withTimeoutOrNull(AppConstants.Timeouts.TTS_COMPLETION_TIMEOUT_MS) {
                     while (!synthesisSuccess && synthesisError == null) {
                         delay(100)
                     }

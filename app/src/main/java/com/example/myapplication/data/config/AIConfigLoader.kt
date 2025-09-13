@@ -3,6 +3,7 @@ package com.example.myapplication.data.config
 import android.content.Context
 import com.example.myapplication.domain.service.AIProvider
 import com.example.myapplication.domain.service.AIServiceConfig
+import com.example.myapplication.domain.constants.AppConstants
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import java.util.Properties
@@ -102,7 +103,7 @@ class AIConfigLoader @Inject constructor(
             model = properties.getProperty("openai.model", "gpt-3.5-turbo"),
             maxTokens = properties.getProperty("max.tokens", "500").toIntOrNull() ?: 500,
             temperature = properties.getProperty("temperature", "0.7").toFloatOrNull() ?: 0.7f,
-            timeoutMs = properties.getProperty("timeout.ms", "30000").toLongOrNull() ?: 30000L,
+            timeoutMs = properties.getProperty("timeout.ms", "30000").toLongOrNull() ?: AppConstants.Timeouts.TTS_SYNTHESIS_TIMEOUT_MS,
             retryAttempts = properties.getProperty("retry.attempts", "3").toIntOrNull() ?: 3,
             useLocalFirst = properties.getProperty("use.local.first", "true").toBooleanStrictOrNull() ?: true
         )
@@ -115,7 +116,7 @@ class AIConfigLoader @Inject constructor(
             model = properties.getProperty("gemini.model", "gemini-pro"),
             maxTokens = properties.getProperty("max.tokens", "500").toIntOrNull() ?: 500,
             temperature = properties.getProperty("temperature", "0.7").toFloatOrNull() ?: 0.7f,
-            timeoutMs = properties.getProperty("timeout.ms", "30000").toLongOrNull() ?: 30000L,
+            timeoutMs = properties.getProperty("timeout.ms", "30000").toLongOrNull() ?: AppConstants.Timeouts.TTS_SYNTHESIS_TIMEOUT_MS,
             retryAttempts = properties.getProperty("retry.attempts", "3").toIntOrNull() ?: 3,
             useLocalFirst = properties.getProperty("use.local.first", "true").toBooleanStrictOrNull() ?: true
         )
@@ -128,7 +129,7 @@ class AIConfigLoader @Inject constructor(
             model = properties.getProperty("claude.model", "claude-3-sonnet-20240229"),
             maxTokens = properties.getProperty("max.tokens", "500").toIntOrNull() ?: 500,
             temperature = properties.getProperty("temperature", "0.7").toFloatOrNull() ?: 0.7f,
-            timeoutMs = properties.getProperty("timeout.ms", "30000").toLongOrNull() ?: 30000L,
+            timeoutMs = properties.getProperty("timeout.ms", "30000").toLongOrNull() ?: AppConstants.Timeouts.TTS_SYNTHESIS_TIMEOUT_MS,
             retryAttempts = properties.getProperty("retry.attempts", "3").toIntOrNull() ?: 3,
             useLocalFirst = properties.getProperty("use.local.first", "true").toBooleanStrictOrNull() ?: true
         )
@@ -141,7 +142,7 @@ class AIConfigLoader @Inject constructor(
             model = "local",
             maxTokens = properties.getProperty("max.tokens", "500").toIntOrNull() ?: 500,
             temperature = properties.getProperty("temperature", "0.7").toFloatOrNull() ?: 0.7f,
-            timeoutMs = properties.getProperty("timeout.ms", "30000").toLongOrNull() ?: 30000L,
+            timeoutMs = properties.getProperty("timeout.ms", "30000").toLongOrNull() ?: AppConstants.Timeouts.TTS_SYNTHESIS_TIMEOUT_MS,
             retryAttempts = properties.getProperty("retry.attempts", "3").toIntOrNull() ?: 3,
             useLocalFirst = true
         )
@@ -154,7 +155,7 @@ class AIConfigLoader @Inject constructor(
             model = properties.getProperty("custom.model", "custom"),
             maxTokens = properties.getProperty("max.tokens", "500").toIntOrNull() ?: 500,
             temperature = properties.getProperty("temperature", "0.7").toFloatOrNull() ?: 0.7f,
-            timeoutMs = properties.getProperty("timeout.ms", "30000").toLongOrNull() ?: 30000L,
+            timeoutMs = properties.getProperty("timeout.ms", "30000").toLongOrNull() ?: AppConstants.Timeouts.TTS_SYNTHESIS_TIMEOUT_MS,
             retryAttempts = properties.getProperty("retry.attempts", "3").toIntOrNull() ?: 3,
             useLocalFirst = properties.getProperty("use.local.first", "true").toBooleanStrictOrNull() ?: true
         )

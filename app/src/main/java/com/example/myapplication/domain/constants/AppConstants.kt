@@ -129,6 +129,16 @@ object AppConstants {
         const val DEFAULT_CAPTURE_DURATION_MS = 50000L // 50 seconds
         const val EXTENDED_DURATION_MS = 50000L // 50 seconds for extended audio extraction
         const val AUDIO_SNIPPET_DURATION_MS = 10000L // 10 seconds
+        const val EXTRACTION_DURATION_MS = 20000L // 20 seconds for audio extraction
+        
+        // Test values
+        const val TEST_CURRENT_POSITION_MS = 30000L // 30 seconds for test current position
+        const val TEST_START_POSITION_MS = 25000L // 25 seconds for test start position
+        const val TEST_POSITION_10S_MS = 10000L // 10 seconds for test position
+        const val TEST_DURATION_5S_MS = 5000L // 5 seconds for test duration
+        const val TEST_DURATION_3S_MS = 3000L // 3 seconds for test duration
+        const val TEST_NEGATIVE_DURATION_1S_MS = -1000L // -1 second for negative test
+        const val TEST_NEGATIVE_DURATION_2S_MS = -2000L // -2 seconds for negative test
         
         // Processing progress indicators
         const val CAPTURE_PROGRESS_START = 0.1f

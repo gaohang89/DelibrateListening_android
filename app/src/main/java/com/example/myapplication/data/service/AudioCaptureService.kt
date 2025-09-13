@@ -62,7 +62,7 @@ class AudioCaptureService @Inject constructor(
                 // Use pre-calculated timestamp (more accurate for button click timing)
                 // Extract 20 seconds from the pre-calculated start position
                 startPosition = preCalculatedStartPosition
-                endPosition = startPosition + 20000L // Extract exactly 20 seconds from start position
+                endPosition = startPosition + AppConstants.Capture.EXTRACTION_DURATION_MS // Extract exactly 20 seconds from start position
                 android.util.Log.d("AudioCapture", "Using pre-calculated startPosition: $startPosition, endPosition: $endPosition")
             } else {
                 // Fallback to current position calculation
