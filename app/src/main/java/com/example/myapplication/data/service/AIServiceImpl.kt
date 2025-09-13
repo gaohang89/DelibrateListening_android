@@ -20,6 +20,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.example.myapplication.domain.constants.AppConstants
 
 /**
  * Implementation of AIService with local processing and cloud fallback.
@@ -252,13 +253,13 @@ class AIServiceImpl @Inject constructor(
             cleanText.contains("chord") || cleanText.contains("scale") || 
             cleanText.contains("rhythm") || cleanText.contains("melody") ||
             cleanText.contains("harmony") || cleanText.contains("frequency") ||
-            cleanText.contains("amplitude") || cleanText.contains("decibel") -> 0.8f
+            cleanText.contains("amplitude") || cleanText.contains("decibel") -> AppConstants.AI.HIGH_CONFIDENCE_SCORE
             
             // Medium confidence for general terms
-            cleanText.length > 20 -> 0.6f
+            cleanText.length > AppConstants.AI.CONTENT_LENGTH_THRESHOLD -> AppConstants.AI.MEDIUM_CONFIDENCE_SCORE
             
             // Lower confidence for short or unknown terms
-            else -> 0.4f
+            else -> AppConstants.AI.LOW_CONFIDENCE_SCORE
         }
     }
     

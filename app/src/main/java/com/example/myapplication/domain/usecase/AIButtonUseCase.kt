@@ -1,5 +1,6 @@
 package com.example.myapplication.domain.usecase
 
+import com.example.myapplication.domain.usecase.AIButtonUseCase
 import com.example.myapplication.domain.model.AILearningConfig
 import com.example.myapplication.domain.model.AILearningNote
 import com.example.myapplication.domain.model.AILearningResult
@@ -12,6 +13,7 @@ import com.example.myapplication.domain.service.SpeechToTextService
 import com.example.myapplication.domain.service.TextToSpeechResult
 import com.example.myapplication.domain.service.TextToSpeechService
 import com.example.myapplication.data.service.AudioCaptureService
+import com.example.myapplication.domain.constants.AppConstants
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -65,7 +67,7 @@ class AIButtonUseCase @Inject constructor(
     suspend fun executeAILearningWorkflow(
         exoPlayer: ExoPlayer,
         useLocalFirst: Boolean = true,
-        durationMs: Long = 50000L, // 50 seconds for longer audio extraction
+        durationMs: Long = AppConstants.Capture.EXTENDED_DURATION_MS, // Extended duration for longer audio extraction
         startPosition: Long? = null // Optional pre-calculated start position after rewind
     ): Flow<AILearningWorkflowResult> = flow {
         android.util.Log.d("AIButtonUseCase", "Starting AI learning workflow")
@@ -76,15 +78,15 @@ class AIButtonUseCase @Inject constructor(
         if (startPosition != null) {
             // Use the provided start position (after rewind)
             extractionStartPosition = startPosition
-            extractionEndPosition = startPosition + 20000L // Extract 20 seconds from the rewound position
+            extractionEndPosition = startPosition + AppConstants.Capture.BEFORE_CURRENT_POSITION_MS // Extract 20 seconds from the rewound position
             android.util.Log.d("AIButtonUseCase", "Using provided startPosition: $extractionStartPosition, endPosition: $extractionEndPosition")
         } else {
             // Fallback: capture current position and calculate backward (legacy behavior)
             val currentPosition = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 exoPlayer.currentPosition
             }
-            extractionStartPosition = (currentPosition - 20000L).coerceAtLeast(0)
-            extractionEndPosition = extractionStartPosition + 20000L
+            extractionStartPosition = (currentPosition - AppConstants.Capture.BEFORE_CURRENT_POSITION_MS).coerceAtLeast(0)
+            extractionEndPosition = extractionStartPosition + AppConstants.Capture.BEFORE_CURRENT_POSITION_MS
             android.util.Log.d("AIButtonUseCase", "Fallback - currentPosition: $currentPosition, startPosition: $extractionStartPosition, endPosition: $extractionEndPosition")
         }
         
@@ -99,8 +101,8 @@ class AIButtonUseCase @Inject constructor(
             val pcmData = audioCaptureService.extractAudioAsPCM(
                 exoPlayer = exoPlayer,
                 durationMs = durationMs,
-                beforeCurrentMs = 3000L,
-                afterCurrentMs = 7000L
+                beforeCurrentMs = AppConstants.Capture.BEFORE_CURRENT_POSITION_MS,
+                afterCurrentMs = AppConstants.Capture.AFTER_CURRENT_POSITION_MS
             )
             
             if (pcmData != null) {
@@ -117,7 +119,7 @@ class AIButtonUseCase @Inject constructor(
                 
                 audioCaptureService.captureAudioSnippet(
                     exoPlayer = exoPlayer, 
-                    durationMs = 20000L, // Extract exactly 20 seconds
+                    durationMs = AppConstants.Capture.BEFORE_CURRENT_POSITION_MS, // Extract exactly 20 seconds
                     preCalculatedStartPosition = extractionStartPosition
                 ).collect { captureResult ->
                     android.util.Log.d("AIButtonUseCase", "Audio capture result: $captureResult")
@@ -363,10 +365,10 @@ class AIButtonUseCase @Inject constructor(
         config: AILearningConfig = AILearningConfig()
     ): Flow<AILearningResult> = flow {
         
-        emit(AILearningResult.Processing(AIProcessingStatus.CAPTURING_AUDIO, 0.1f))
+        emit(AILearningResult.Processing(AIProcessingStatus.CAPTURING_AUDIO, AppConstants.AI.PROGRESS_CAPTURE_START))
         
         // Step 1: Speech Recognition
-        emit(AILearningResult.Processing(AIProcessingStatus.PROCESSING_SPEECH, 0.2f))
+        emit(AILearningResult.Processing(AIProcessingStatus.PROCESSING_SPEECH, AppConstants.AI.PROGRESS_SPEECH_PROCESSING_START))
         
         var transcribedText = ""
         speechToTextService.transcribeAudio(audioFile, config.useLocalSpeechRecognition)
@@ -378,14 +380,14 @@ class AIButtonUseCase @Inject constructor(
                 when (result) {
                     is SpeechRecognitionResult.Success -> {
                         transcribedText = result.transcribedText
-                        emit(AILearningResult.Processing(AIProcessingStatus.PROCESSING_SPEECH, 0.4f))
+                        emit(AILearningResult.Processing(AIProcessingStatus.PROCESSING_SPEECH, AppConstants.AI.PROGRESS_SPEECH_PROCESSING_MID))
                     }
                     is SpeechRecognitionResult.Error -> {
                         emit(AILearningResult.Error("Speech recognition error: ${result.message}", result.throwable))
                         return@collect
                     }
                     is SpeechRecognitionResult.Processing -> {
-                        emit(AILearningResult.Processing(AIProcessingStatus.PROCESSING_SPEECH, 0.2f + result.progress * 0.2f))
+                        emit(AILearningResult.Processing(AIProcessingStatus.PROCESSING_SPEECH, AppConstants.AI.PROGRESS_SPEECH_PROCESSING_START + result.progress * 0.2f))
                     }
                     is SpeechRecognitionResult.Started -> {
                         // Continue processing
@@ -399,7 +401,7 @@ class AIButtonUseCase @Inject constructor(
         }
         
         // Step 2: AI Processing
-        emit(AILearningResult.Processing(AIProcessingStatus.QUERYING_AI, 0.5f))
+        emit(AILearningResult.Processing(AIProcessingStatus.QUERYING_AI, AppConstants.AI.PROGRESS_AI_QUERY_START))
         
         var aiResponse = ""
         val aiPrompt = config.aiPromptTemplate.replace("{text}", transcribedText)
@@ -413,14 +415,14 @@ class AIButtonUseCase @Inject constructor(
                 when (result) {
                     is AIServiceResult.Success -> {
                         aiResponse = result.explanation
-                        emit(AILearningResult.Processing(AIProcessingStatus.QUERYING_AI, 0.7f))
+                        emit(AILearningResult.Processing(AIProcessingStatus.QUERYING_AI, AppConstants.AI.PROGRESS_AI_QUERY_MID))
                     }
                     is AIServiceResult.Error -> {
                         emit(AILearningResult.Error("AI processing error: ${result.message}", result.throwable))
                         return@collect
                     }
                     is AIServiceResult.Processing -> {
-                        emit(AILearningResult.Processing(AIProcessingStatus.QUERYING_AI, 0.5f + result.progress * 0.2f))
+                        emit(AILearningResult.Processing(AIProcessingStatus.QUERYING_AI, AppConstants.AI.PROGRESS_AI_QUERY_START + result.progress * 0.2f))
                     }
                     is AIServiceResult.Started -> {
                         // Continue processing
@@ -434,27 +436,27 @@ class AIButtonUseCase @Inject constructor(
         }
         
         // Step 3: Text-to-Speech (Optional)
-        emit(AILearningResult.Processing(AIProcessingStatus.GENERATING_AUDIO, 0.8f))
+        emit(AILearningResult.Processing(AIProcessingStatus.GENERATING_AUDIO, AppConstants.AI.PROGRESS_TTS_START))
         
         var audioResponsePath: String? = null
         
         textToSpeechService.synthesizeSpeech(aiResponse, config.useLocalSpeechRecognition, saveToFile = true)
             .catch { throwable ->
                 // TTS failure is not critical, we can still save the note without audio
-                emit(AILearningResult.Processing(AIProcessingStatus.GENERATING_AUDIO, 0.9f))
+                emit(AILearningResult.Processing(AIProcessingStatus.GENERATING_AUDIO, AppConstants.AI.PROGRESS_TTS_MID))
             }
             .collect { result ->
                 when (result) {
                     is TextToSpeechResult.Success -> {
                         audioResponsePath = result.audioFile?.absolutePath
-                        emit(AILearningResult.Processing(AIProcessingStatus.GENERATING_AUDIO, 0.9f))
+                        emit(AILearningResult.Processing(AIProcessingStatus.GENERATING_AUDIO, AppConstants.AI.PROGRESS_TTS_MID))
                     }
                     is TextToSpeechResult.Error -> {
                         // Continue without audio response
-                        emit(AILearningResult.Processing(AIProcessingStatus.GENERATING_AUDIO, 0.9f))
+                        emit(AILearningResult.Processing(AIProcessingStatus.GENERATING_AUDIO, AppConstants.AI.PROGRESS_TTS_MID))
                     }
                     is TextToSpeechResult.Processing -> {
-                        emit(AILearningResult.Processing(AIProcessingStatus.GENERATING_AUDIO, 0.8f + result.progress * 0.1f))
+                        emit(AILearningResult.Processing(AIProcessingStatus.GENERATING_AUDIO, AppConstants.AI.PROGRESS_TTS_START + result.progress * 0.1f))
                     }
                     else -> {
                         // Continue processing
@@ -463,7 +465,7 @@ class AIButtonUseCase @Inject constructor(
             }
         
         // Step 4: Save Note
-        emit(AILearningResult.Processing(AIProcessingStatus.COMPLETED, 0.95f))
+        emit(AILearningResult.Processing(AIProcessingStatus.COMPLETED, AppConstants.AI.PROGRESS_COMPLETED))
         
         val note = AILearningNote(
             id = UUID.randomUUID().toString(),

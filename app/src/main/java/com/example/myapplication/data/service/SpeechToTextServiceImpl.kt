@@ -28,6 +28,7 @@ import java.io.File
 import java.util.*
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.example.myapplication.domain.constants.AppConstants
 
 /**
  * Implementation of SpeechToTextService using Android's built-in speech recognition.
@@ -652,7 +653,7 @@ class SpeechToTextServiceImpl @Inject constructor(
         val nonSilenceRatio = nonZeroSamples.toFloat() / samplesToCheck
         Log.d(TAG, "Audio content check: $nonZeroSamples/$samplesToCheck non-zero samples (${(nonSilenceRatio * 100).toInt()}%)")
         
-        return nonSilenceRatio > 0.01f // At least 1% non-silence
+        return nonSilenceRatio > AppConstants.Audio.MIN_NON_SILENCE_RATIO // At least 1% non-silence
     }
     
     /**
@@ -684,7 +685,7 @@ class SpeechToTextServiceImpl @Inject constructor(
         Log.d(TAG, "Original audio: $originalSampleRate Hz, $originalChannels channels")
         
         // If already 16kHz mono, return as is
-        if (originalSampleRate == 16000 && originalChannels == 1) {
+        if (originalSampleRate == AppConstants.Audio.SAMPLE_RATE_16KHZ && originalChannels == AppConstants.Audio.CHANNELS_MONO) {
             Log.d(TAG, "Audio already at 16kHz mono, no conversion needed")
             return wavData
         }
@@ -694,9 +695,9 @@ class SpeechToTextServiceImpl @Inject constructor(
         val originalAudioData = wavData.sliceArray(audioDataStart until wavData.size)
         
         // Calculate downsample ratio
-        val downsampleRatio = originalSampleRate / 16000
+        val downsampleRatio = originalSampleRate / AppConstants.Audio.SAMPLE_RATE_16KHZ
         if (downsampleRatio <= 0) {
-            Log.w(TAG, "Cannot downsample from $originalSampleRate to 16000 Hz")
+            Log.w(TAG, "Cannot downsample from $originalSampleRate to ${AppConstants.Audio.SAMPLE_RATE_16KHZ} Hz")
             return wavData
         }
         

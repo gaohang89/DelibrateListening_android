@@ -23,6 +23,7 @@ import com.example.myapplication.util.TTSDebugger
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.example.myapplication.domain.constants.AppConstants
 
 @AndroidEntryPoint
 class TTSDebugActivity : ComponentActivity() {
@@ -186,7 +187,7 @@ fun TTSDebugScreen(
                         backgroundColor = if (result.success) 
                             MaterialTheme.colorScheme.surfaceVariant 
                         else 
-                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
+                            MaterialTheme.colorScheme.errorContainer.copy(alpha = AppConstants.UI.ALPHA_DISABLED)
                     )
                 }
                 
@@ -195,7 +196,7 @@ fun TTSDebugScreen(
                         DebugInfoCard(
                             title = "Recommendations",
                             content = result.recommendations.joinToString("\n"),
-                            backgroundColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+                            backgroundColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = AppConstants.UI.ALPHA_DISABLED)
                         )
                     }
                 }
@@ -214,9 +215,9 @@ fun StatusCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = if (isSuccess) 
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = AppConstants.UI.ALPHA_DISABLED)
             else 
-                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
+                MaterialTheme.colorScheme.errorContainer.copy(alpha = AppConstants.UI.ALPHA_DISABLED)
         )
     ) {
         Column(
@@ -240,7 +241,7 @@ fun StatusCard(
             Text(
                 text = subtitle,
                 fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = AppConstants.UI.ALPHA_SECONDARY)
             )
         }
     }
@@ -272,7 +273,7 @@ fun DebugInfoCard(
                 text = content,
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = AppConstants.UI.ALPHA_TERTIARY),
                 lineHeight = 16.sp
             )
         }

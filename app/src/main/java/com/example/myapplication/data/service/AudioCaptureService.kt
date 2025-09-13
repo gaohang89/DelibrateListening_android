@@ -16,6 +16,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.example.myapplication.domain.constants.AppConstants
 
 /**
  * Service for capturing audio snippets from current playback.
@@ -27,10 +28,10 @@ class AudioCaptureService @Inject constructor(
 ) {
     
     companion object {
-        private const val SAMPLE_RATE = 16000  // Changed to 16kHz for better speech recognition compatibility
+        private const val SAMPLE_RATE = AppConstants.Audio.SAMPLE_RATE_16KHZ
         private const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
         private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
-        private const val DEFAULT_DURATION_MS = 50000L // 50 seconds
+        private const val DEFAULT_DURATION_MS = AppConstants.Capture.DEFAULT_CAPTURE_DURATION_MS
         private const val BUFFER_SIZE_FACTOR = 2
     }
     
@@ -44,8 +45,8 @@ class AudioCaptureService @Inject constructor(
     suspend fun captureAudioSnippet(
         exoPlayer: ExoPlayer,
         durationMs: Long = DEFAULT_DURATION_MS,
-        beforeCurrentMs: Long = 20000L, // 20 seconds before current position
-        afterCurrentMs: Long = 1000L,   // 30 seconds after current position (total: 50 seconds)
+        beforeCurrentMs: Long = AppConstants.Capture.BEFORE_CURRENT_POSITION_MS,
+        afterCurrentMs: Long = AppConstants.Capture.AFTER_CURRENT_POSITION_MS,
         preCalculatedStartPosition: Long? = null // Use pre-calculated timestamp if provided
     ): Flow<AudioCaptureResult> = flow {
         emit(AudioCaptureResult.Started)
@@ -422,8 +423,8 @@ class AudioCaptureService @Inject constructor(
     suspend fun extractAudioAsPCM(
         exoPlayer: ExoPlayer,
         durationMs: Long = DEFAULT_DURATION_MS,
-        beforeCurrentMs: Long = 20000L, // 20 seconds before current position
-        afterCurrentMs: Long = 1000L   // 30 seconds after current position (total: 50 seconds)
+        beforeCurrentMs: Long = AppConstants.Capture.BEFORE_CURRENT_POSITION_MS,
+        afterCurrentMs: Long = AppConstants.Capture.AFTER_CURRENT_POSITION_MS
     ): ByteArray? = withContext(Dispatchers.IO) {
         try {
             val currentPosition = exoPlayer.currentPosition

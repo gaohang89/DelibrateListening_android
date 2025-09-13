@@ -33,6 +33,7 @@ import com.example.myapplication.service.MediaSessionManager
 import com.example.myapplication.di.MediaSessionManagerEntryPoint
 import dagger.hilt.android.EntryPointAccessors
 import androidx.compose.ui.platform.LocalContext
+import com.example.myapplication.domain.constants.AppConstants
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,7 +92,7 @@ fun AudioPlayerScreen(
                 )
                 viewModel.onSuccessMessageDismissed()
                 // Clear all AI state after showing success message
-                kotlinx.coroutines.delay(1000) // Wait a bit before clearing
+                kotlinx.coroutines.delay(AppConstants.UI.SUCCESS_MESSAGE_DELAY_MS) // Wait a bit before clearing
                 viewModel.clearAIState()
             }
         }
@@ -486,8 +487,8 @@ private fun formatDuration(milliseconds: Long): String {
 }
 
 private fun formatFileSize(bytes: Long): String {
-    val kb = bytes / 1024.0
-    val mb = kb / 1024.0
+    val kb = bytes / AppConstants.FileSize.BYTES_PER_KB
+    val mb = kb / AppConstants.FileSize.BYTES_PER_KB
     
     return when {
         mb >= 1.0 -> String.format("%.1f MB", mb)

@@ -1,6 +1,7 @@
 package com.example.myapplication.domain.model
 
 import java.time.LocalDateTime
+import com.example.myapplication.domain.constants.AppConstants
 
 /**
  * Domain model representing an AI learning note that contains explanations
@@ -58,8 +59,8 @@ sealed class AILearningResult {
 data class AILearningConfig(
     val useLocalSpeechRecognition: Boolean = true,
     val useCloudFallback: Boolean = true,
-    val audioSnippetDurationMs: Long = 10000, // 10 seconds
+    val audioSnippetDurationMs: Long = AppConstants.Capture.AUDIO_SNIPPET_DURATION_MS,
     val aiPromptTemplate: String = "Please explain this in simple terms: {text}",
     val maxRetries: Int = 3,
-    val timeoutMs: Long = 30000 // 30 seconds
+    val timeoutMs: Long = AppConstants.Timeouts.TTS_SYNTHESIS_TIMEOUT_MS
 )

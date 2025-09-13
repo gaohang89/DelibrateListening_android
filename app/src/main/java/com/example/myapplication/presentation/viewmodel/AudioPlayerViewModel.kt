@@ -7,6 +7,7 @@ import com.example.myapplication.domain.model.PlaybackState
 import com.example.myapplication.domain.usecase.AIButtonUseCase
 import com.example.myapplication.domain.usecase.AILearningWorkflowResult
 import com.example.myapplication.domain.usecase.LoadAudioFileUseCase
+import com.example.myapplication.domain.constants.AppConstants
 import com.example.myapplication.domain.usecase.NextButtonUseCase
 import com.example.myapplication.domain.usecase.PlayPauseAudioUseCase
 import com.example.myapplication.domain.usecase.PreviousButtonUseCase
@@ -211,7 +212,7 @@ class AudioPlayerViewModel @Inject constructor(
                 
                 // Rewind by the same duration that AI will extract (20 seconds)
                 // This ensures the user hears the content that will be analyzed
-                val extractionDurationMs = 20000L // Same as AIButtonUseCase extraction duration
+                val extractionDurationMs = AppConstants.Capture.BEFORE_CURRENT_POSITION_MS // Same as AIButtonUseCase extraction duration
                 android.util.Log.d("AI_DEBUG", "Rewinding by ${extractionDurationMs}ms before AI processing")
                 
                 try {
@@ -244,7 +245,7 @@ class AudioPlayerViewModel @Inject constructor(
                 aiButtonUseCase.executeAILearningWorkflow(
                     exoPlayer = exoPlayer,
                     useLocalFirst = false, // Use OpenAI since we fixed the config
-                    durationMs = 50000L, // 50 seconds for longer audio extraction
+                    durationMs = AppConstants.Capture.DEFAULT_CAPTURE_DURATION_MS, // 50 seconds for longer audio extraction
                     startPosition = currentPositionAfterRewind // Pass the position after rewind
                 ).collect { result ->
                     android.util.Log.d("AI_DEBUG", "Received workflow result: $result")

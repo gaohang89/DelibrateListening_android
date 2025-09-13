@@ -8,6 +8,7 @@ import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.util.Log
 import kotlinx.coroutines.delay
+import com.example.myapplication.domain.constants.AppConstants
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
@@ -20,6 +21,8 @@ class TTSDebugger(private val context: Context) {
     companion object {
         private const val TAG = "TTSDebugger"
         private const val TEST_TEXT = "Hello, this is a test of the text to speech system."
+        private const val DEBUG_TIMEOUT_MS = AppConstants.Timeouts.TTS_DEBUG_TIMEOUT_MS
+        private const val DELAY_BETWEEN_CHECKS_MS = AppConstants.Debug.DELAY_BETWEEN_CHECKS_MS
     }
     
     /**

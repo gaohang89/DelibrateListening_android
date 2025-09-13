@@ -23,6 +23,7 @@ import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.example.myapplication.domain.constants.AppConstants
 
 /**
  * Enhanced Android implementation of TTSEngine with comprehensive debugging and device compatibility.
@@ -35,8 +36,8 @@ class AndroidTTSEngine @Inject constructor(
     
     companion object {
         private const val TAG = "AndroidTTSEngine"
-        private const val INITIALIZATION_TIMEOUT_MS = 10000L
-        private const val SYNTHESIS_TIMEOUT_MS = 30000L
+        private const val INITIALIZATION_TIMEOUT_MS = AppConstants.Timeouts.TTS_INITIALIZATION_TIMEOUT_MS
+        private const val SYNTHESIS_TIMEOUT_MS = AppConstants.Timeouts.TTS_SYNTHESIS_TIMEOUT_MS
     }
     
     private var textToSpeech: TextToSpeech? = null
