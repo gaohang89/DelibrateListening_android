@@ -6,6 +6,7 @@ import com.example.myapplication.domain.model.AILearningNote
 import com.example.myapplication.domain.model.AILearningResult
 import com.example.myapplication.domain.model.AIProcessingStatus
 import com.example.myapplication.domain.repository.AILearningNotesRepository
+import com.example.myapplication.domain.repository.AudioPlayerRepository
 import com.example.myapplication.domain.service.AIService
 import com.example.myapplication.domain.service.AIServiceResult
 import com.example.myapplication.domain.service.SpeechRecognitionResult
@@ -19,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import java.io.File
 import java.time.LocalDateTime
@@ -38,6 +40,7 @@ sealed class AILearningWorkflowResult {
     object ProcessingAI : AILearningWorkflowResult()
     data class AIProcessed(val explanation: String) : AILearningWorkflowResult()
     object GeneratingSpeech : AILearningWorkflowResult()
+    object PlayingExplanation : AILearningWorkflowResult()
     object SavingNote : AILearningWorkflowResult()
     data class Success(val note: AILearningNote) : AILearningWorkflowResult()
     data class Error(val message: String, val exception: Throwable? = null) : AILearningWorkflowResult()
@@ -53,7 +56,8 @@ class AIButtonUseCase @Inject constructor(
     private val aiService: AIService,
     private val textToSpeechService: TextToSpeechService,
     private val notesRepository: AILearningNotesRepository,
-    private val audioCaptureService: AudioCaptureService
+    private val audioCaptureService: AudioCaptureService,
+    private val audioPlayerRepository: AudioPlayerRepository
 ) {
     
     /**
@@ -331,7 +335,7 @@ class AIButtonUseCase @Inject constructor(
             waitTime += 100
         }
         
-        // Step 4: Save Note
+        // Step 4: Save Note (moved before TTS playback)
         emit(AILearningWorkflowResult.SavingNote)
         
         val note = AILearningNote(
@@ -346,7 +350,51 @@ class AIButtonUseCase @Inject constructor(
          )
          
          notesRepository.saveNote(note)
-         emit(AILearningWorkflowResult.Success(note))
+        
+        // Emit Success immediately after note is saved - this stops the AI button processing state
+        emit(AILearningWorkflowResult.Success(note))
+        
+        // Step 5: Auto-play the generated explanation (asynchronously after workflow completion)
+        emit(AILearningWorkflowResult.PlayingExplanation)
+        
+        // Pause main audio track before TTS playback to avoid audio conflicts
+        val wasPlaying = audioPlayerRepository.playbackState.first().isPlaying
+        if (wasPlaying) {
+            audioPlayerRepository.pause()
+        }
+        
+        // Use the TTS service to speak the explanation directly (no file needed)
+        // This runs asynchronously and doesn't block workflow completion
+        textToSpeechService.speak(aiExplanation)
+            .catch { exception ->
+                // Playback failure is not critical, note is already saved
+                // Resume main audio if it was playing before
+                if (wasPlaying) {
+                    audioPlayerRepository.play()
+                }
+            }
+            .collect { result ->
+                when (result) {
+                    is TextToSpeechResult.Speaking -> {
+                        // TTS is currently speaking the explanation
+                    }
+                    is TextToSpeechResult.Completed -> {
+                        // TTS playback completed successfully
+                        // Resume main audio if it was playing before
+                        if (wasPlaying) {
+                            audioPlayerRepository.play()
+                        }
+                    }
+                    is TextToSpeechResult.Error -> {
+                        // TTS playback failed, but note is already saved
+                        // Resume main audio if it was playing before
+                        if (wasPlaying) {
+                            audioPlayerRepository.play()
+                        }
+                    }
+                    else -> { /* Handle other processing states */ }
+                }
+            }
     }
     
     /**

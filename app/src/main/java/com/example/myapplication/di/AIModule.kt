@@ -10,6 +10,7 @@ import com.example.myapplication.data.service.AudioCaptureService
 import com.example.myapplication.data.service.SpeechToTextServiceImpl
 import com.example.myapplication.data.service.TextToSpeechServiceImpl
 import com.example.myapplication.domain.repository.AILearningNotesRepository
+import com.example.myapplication.domain.repository.AudioPlayerRepository
 import com.example.myapplication.domain.service.AIService
 import com.example.myapplication.domain.service.SpeechToTextService
 import com.example.myapplication.domain.service.TextToSpeechService
@@ -114,14 +115,16 @@ abstract class AIModule {
             aiService: AIService,
             textToSpeechService: TextToSpeechService,
             notesRepository: AILearningNotesRepository,
-            audioCaptureService: AudioCaptureService
+            audioCaptureService: AudioCaptureService,
+            audioPlayerRepository: AudioPlayerRepository
         ): AIButtonUseCase {
             return AIButtonUseCase(
                 speechToTextService = speechToTextService,
                 aiService = aiService,
                 textToSpeechService = textToSpeechService,
                 notesRepository = notesRepository,
-                audioCaptureService = audioCaptureService
+                audioCaptureService = audioCaptureService,
+                audioPlayerRepository = audioPlayerRepository
             )
         }
     }

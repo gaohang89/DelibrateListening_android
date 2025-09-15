@@ -320,6 +320,11 @@ class AudioPlayerViewModel @Inject constructor(
                                 aiProcessingStatus = "🔊 Generating speech..."
                             )
                         }
+                        is AILearningWorkflowResult.PlayingExplanation -> {
+                            _uiState.value = _uiState.value.copy(
+                                aiProcessingStatus = "🗣️ Reading explanation aloud..."
+                            )
+                        }
                         is AILearningWorkflowResult.SavingNote -> {
                             _uiState.value = _uiState.value.copy(
                                 aiProcessingStatus = "💾 Saving learning note..."
