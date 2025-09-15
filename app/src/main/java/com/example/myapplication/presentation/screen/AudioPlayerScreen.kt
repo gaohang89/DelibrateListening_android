@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.MedicalServices
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.graphics.Color
@@ -177,6 +178,14 @@ fun AudioPlayerScreen(
         PlaybackSpeedButton(
             currentSpeed = uiState.playbackState.playbackSpeed,
             onSpeedChange = viewModel::onPlaybackSpeedChanged,
+            modifier = Modifier.fillMaxWidth()
+        )
+        
+        Spacer(modifier = Modifier.height(16.dp))
+        
+        // TTS Test button
+        TTSTestButton(
+            onTestTTS = viewModel::onTestTTS,
             modifier = Modifier.fillMaxWidth()
         )
         
@@ -494,5 +503,30 @@ private fun formatFileSize(bytes: Long): String {
         mb >= 1.0 -> String.format("%.1f MB", mb)
         kb >= 1.0 -> String.format("%.1f KB", kb)
         else -> "$bytes B"
+    }
+}
+
+@Composable
+fun TTSTestButton(
+    onTestTTS: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedButton(
+        onClick = onTestTTS,
+        modifier = modifier,
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = MaterialTheme.colorScheme.primary
+        )
+    ) {
+        Icon(
+            imageVector = Icons.Default.VolumeUp,
+            contentDescription = "Test TTS",
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "Test TTS",
+            style = MaterialTheme.typography.bodyMedium
+        )
     }
 }

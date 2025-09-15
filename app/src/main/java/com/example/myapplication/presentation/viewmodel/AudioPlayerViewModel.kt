@@ -7,6 +7,9 @@ import com.example.myapplication.domain.model.PlaybackState
 import com.example.myapplication.domain.usecase.AIButtonUseCase
 import com.example.myapplication.domain.usecase.AILearningWorkflowResult
 import com.example.myapplication.domain.usecase.LoadAudioFileUseCase
+import com.example.myapplication.domain.usecase.TextToSpeechUseCase
+import com.example.myapplication.domain.service.TextToSpeechResult
+import android.util.Log
 import com.example.myapplication.domain.constants.AppConstants
 import com.example.myapplication.domain.usecase.NextButtonUseCase
 import com.example.myapplication.domain.usecase.PlayPauseAudioUseCase
@@ -47,7 +50,8 @@ class AudioPlayerViewModel @Inject constructor(
     private val audioPlayerRepository: AudioPlayerRepository,
     private val audioRepository: AudioRepository,
     private val configurationRepository: ConfigurationRepository,
-    private val permissionHandler: PermissionHandler
+    private val permissionHandler: PermissionHandler,
+    private val textToSpeechUseCase: TextToSpeechUseCase
 ) : ViewModel() {
     
     private val _uiState = MutableStateFlow(AudioPlayerUiState())
@@ -439,6 +443,95 @@ class AudioPlayerViewModel @Inject constructor(
                 )
             }
         }
+    }
+    
+    /**
+     * Test the device's built-in text-to-speech engine by speaking "hello"
+     */
+    fun onTestTTS() {
+        Log.d("AudioPlayerViewModel", "🔘 onTestTTS() called - Button clicked!")
+        
+        // First, run comprehensive engine detection for debugging
+        try {
+            val androidTTSEngine = textToSpeechUseCase.getAndroidTTSEngine()
+            androidTTSEngine?.debugEngineDetection()
+        } catch (e: Exception) {
+            Log.e("AudioPlayerViewModel", "Error running debug engine detection: ${e.message}")
+        }
+        
+        viewModelScope.launch {
+            try {
+                Log.d("AudioPlayerViewModel", "🚀 Starting TTS test with text: 'hello'")
+                Log.d("AudioPlayerViewModel", "📋 TTS Parameters: useLocalFirst=true, saveToFile=false")
+                
+                // Update UI to show we're starting
+                _uiState.value = _uiState.value.copy(
+                    aiProcessingStatus = "🔄 Initializing TTS test...",
+                    error = null
+                )
+                Log.d("AudioPlayerViewModel", "✅ UI updated with initialization status")
+                
+                textToSpeechUseCase.speak(
+                    text = "hello",
+                    useLocalFirst = true,
+                    saveToFile = false
+                ).collect { result ->
+                    Log.d("AudioPlayerViewModel", "📨 Received TTS result: ${result::class.simpleName}")
+                    
+                    when (result) {
+                        is TextToSpeechResult.Started -> {
+                            Log.d("AudioPlayerViewModel", "🔊 TTS Started")
+                            _uiState.value = _uiState.value.copy(
+                                aiProcessingStatus = "🔊 Starting TTS..."
+                            )
+                        }
+                        is TextToSpeechResult.Speaking -> {
+                            Log.d("AudioPlayerViewModel", "🗣️ TTS Speaking")
+                            _uiState.value = _uiState.value.copy(
+                                aiProcessingStatus = "🗣️ Speaking: hello"
+                            )
+                        }
+                        is TextToSpeechResult.Completed -> {
+                            Log.d("AudioPlayerViewModel", "✅ TTS Completed successfully")
+                            _uiState.value = _uiState.value.copy(
+                                aiProcessingStatus = null,
+                                showSuccessMessage = true,
+                                successMessage = "✅ TTS test completed successfully!"
+                            )
+                        }
+                        is TextToSpeechResult.Error -> {
+                            Log.e("AudioPlayerViewModel", "❌ TTS Error: ${result.message}")
+                            _uiState.value = _uiState.value.copy(
+                                aiProcessingStatus = null,
+                                error = "❌ TTS test failed: ${result.message}"
+                            )
+                        }
+                        is TextToSpeechResult.Processing -> {
+                            Log.d("AudioPlayerViewModel", "⚙️ TTS Processing")
+                            _uiState.value = _uiState.value.copy(
+                                aiProcessingStatus = "⚙️ Processing TTS..."
+                            )
+                        }
+                        else -> {
+                            Log.w("AudioPlayerViewModel", "⚠️ Unknown TTS result type: ${result::class.simpleName}")
+                        }
+                    }
+                }
+                
+                Log.d("AudioPlayerViewModel", "🏁 TTS flow collection completed")
+                
+            } catch (e: Exception) {
+                Log.e("AudioPlayerViewModel", "💥 Exception in onTestTTS: ${e.message}", e)
+                Log.e("AudioPlayerViewModel", "📍 Exception stack trace: ", e)
+                
+                _uiState.value = _uiState.value.copy(
+                    aiProcessingStatus = null,
+                    error = "❌ TTS test error: ${e.message}"
+                )
+            }
+        }
+        
+        Log.d("AudioPlayerViewModel", "🔚 onTestTTS() method completed")
     }
     
     fun refreshAudioFiles() {

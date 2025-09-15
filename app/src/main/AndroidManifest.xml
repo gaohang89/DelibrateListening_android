@@ -18,6 +18,19 @@
     <!-- Permission for internet access (AI API calls) -->
     <uses-permission android:name="android.permission.INTERNET" />
     
+    <!-- TTS related permissions and queries -->
+    <uses-permission android:name="android.permission.BIND_TTS_SERVICE" />
+    
+    <!-- Queries for TTS engines (required for Android 11+) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.tts.engine.INTENT_ACTION_TTS_SERVICE" />
+        </intent>
+    </queries>
+    
     <!-- Permissions for media session and foreground service -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />

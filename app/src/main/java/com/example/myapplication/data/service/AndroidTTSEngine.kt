@@ -348,7 +348,22 @@ class AndroidTTSEngine @Inject constructor(
     private fun tryInitializeWithEngines() {
         val enginesToTry = mutableListOf<String?>()
         
-        // Prioritize Xiaomi engines if available
+        // First, add known Xiaomi engine package names (from debug detection)
+        val knownXiaomiEngines = listOf(
+            "com.xiaomi.mibrain.speech",
+            "com.miui.voiceassist",
+            "com.xiaomi.speech",
+            "com.mi.tts",
+            "com.miui.tts"
+        )
+        
+        Log.d(TAG, "Adding known Xiaomi engines first")
+        knownXiaomiEngines.forEach { engineName ->
+            enginesToTry.add(engineName)
+            Log.d(TAG, "Added known Xiaomi engine: $engineName")
+        }
+        
+        // Then, prioritize detected Xiaomi engines if available
         val xiaomiEngines = availableEngines.filter { engine ->
             engine.name?.contains("xiaomi", ignoreCase = true) == true ||
             engine.name?.contains("miui", ignoreCase = true) == true ||
@@ -356,19 +371,21 @@ class AndroidTTSEngine @Inject constructor(
         }
         
         if (xiaomiEngines.isNotEmpty()) {
-            Log.d(TAG, "Found ${xiaomiEngines.size} Xiaomi-specific engines, trying them first")
+            Log.d(TAG, "Found ${xiaomiEngines.size} detected Xiaomi-specific engines")
             xiaomiEngines.forEach { engine ->
-                enginesToTry.add(engine.name)
-                Log.d(TAG, "Added Xiaomi engine: ${engine.name} (${engine.label})")
+                if (!enginesToTry.contains(engine.name)) {
+                    enginesToTry.add(engine.name)
+                    Log.d(TAG, "Added detected Xiaomi engine: ${engine.name} (${engine.label})")
+                }
             }
         }
         
-        // Add default engine
+        // Add system default engine
         enginesToTry.add(null)
         
         // Add remaining available engines (non-Xiaomi)
         availableEngines.filter { engine ->
-            !xiaomiEngines.contains(engine)
+            !xiaomiEngines.contains(engine) && !knownXiaomiEngines.contains(engine.name)
         }.forEach { engine ->
             enginesToTry.add(engine.name)
         }
@@ -392,123 +409,243 @@ class AndroidTTSEngine @Inject constructor(
     private fun tryNextEngine(engines: List<String?>, index: Int) {
         if (index >= engines.size) {
             Log.e(TAG, "All TTS engines failed to initialize")
-            initializationError = "No TTS engine available on this device"
+            // Try one more time with null engine (system default)
+            Log.d(TAG, "Trying final fallback: system default TTS with null engine")
+            trySystemDefaultFallback()
             return
         }
         
         val engineName = engines[index]
         currentEngine = engineName
-        Log.d(TAG, "Trying TTS engine: ${engineName ?: "default"}")
+        Log.d(TAG, "Trying TTS engine: ${engineName ?: "default"} (attempt ${index + 1}/${engines.size})")
         
+        // For Xiaomi engines, try different initialization approaches
+        if (engineName?.contains("xiaomi", ignoreCase = true) == true || 
+            engineName?.contains("miui", ignoreCase = true) == true) {
+            Log.d(TAG, "Detected Xiaomi/MIUI engine, using specialized initialization")
+            tryXiaomiEngineInitialization(engineName, engines, index)
+        } else {
+            tryStandardEngineInitialization(engineName, engines, index)
+        }
+    }
+    
+    private fun tryStandardEngineInitialization(engineName: String?, engines: List<String?>, index: Int) {
+        Log.d(TAG, "Standard TTS initialization for engine: $engineName")
+        
+        // Check if TTS data is available for this engine
+        checkTTSDataAvailability(engineName) { isDataAvailable ->
+            if (isDataAvailable) {
+                Log.d(TAG, "TTS data is available for engine: $engineName")
+                try {
+                    textToSpeech = TextToSpeech(context, { status ->
+                        Log.d(TAG, "Standard TTS initialization callback - status: $status, engine: ${engineName ?: "default"}")
+                        handleTTSInitializationResult(status, engineName, engines, index)
+                    }, engineName)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Exception creating standard TTS with engine $engineName: ${e.message}")
+                    tryNextEngine(engines, index + 1)
+                }
+            } else {
+                Log.w(TAG, "TTS data not available for engine: $engineName, trying next engine")
+                tryNextEngine(engines, index + 1)
+            }
+        }
+    }
+    
+    private fun tryXiaomiEngineInitialization(engineName: String, engines: List<String?>, index: Int) {
         try {
+            Log.d(TAG, "Attempting Xiaomi TTS initialization with engine: $engineName")
+            
+            // First try: Standard initialization
             textToSpeech = TextToSpeech(context, { status ->
-                Log.d(TAG, "TTS initialization callback - status: $status, engine: ${engineName ?: "default"}")
-                
+                Log.d(TAG, "Xiaomi TTS initialization callback - status: $status, engine: $engineName")
+                if (status == TextToSpeech.SUCCESS) {
+                    handleTTSInitializationResult(status, engineName, engines, index)
+                } else {
+                    Log.w(TAG, "Xiaomi engine $engineName failed with status $status, trying fallback")
+                    // Try without specifying engine (let system choose)
+                    tryXiaomiFallback(engines, index)
+                }
+            }, engineName)
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception creating Xiaomi TTS with engine $engineName: ${e.message}")
+            tryXiaomiFallback(engines, index)
+        }
+    }
+    
+    private fun tryXiaomiFallback(engines: List<String?>, index: Int) {
+        try {
+            Log.d(TAG, "Trying Xiaomi fallback: system default without engine specification")
+            textToSpeech = TextToSpeech(context) { status ->
+                Log.d(TAG, "Xiaomi fallback TTS initialization callback - status: $status")
+                if (status == TextToSpeech.SUCCESS) {
+                    Log.d(TAG, "Xiaomi fallback successful!")
+                    handleTTSInitializationResult(status, null, engines, index)
+                } else {
+                    Log.w(TAG, "Xiaomi fallback also failed, trying next engine")
+                    tryNextEngine(engines, index + 1)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception in Xiaomi fallback: ${e.message}")
+            tryNextEngine(engines, index + 1)
+        }
+    }
+    
+    private fun trySystemDefaultFallback() {
+        try {
+            Log.d(TAG, "Final fallback: Creating TTS without any engine specification")
+            textToSpeech = TextToSpeech(context) { status ->
+                Log.d(TAG, "System default fallback TTS initialization callback - status: $status")
                 when (status) {
                     TextToSpeech.SUCCESS -> {
+                        Log.d(TAG, "System default fallback successful!")
+                        isInitialized = true
+                        initializationError = null
+                        currentEngine = "system_default"
+                        
                         textToSpeech?.let { tts ->
-                            try {
-                                Log.d(TAG, "TTS initialized successfully")
-                                
-                                // Check available languages and voices
-                                try {
-                                    val availableLanguages = tts.availableLanguages
-                                    Log.d(TAG, "Available languages: ${availableLanguages?.size ?: 0}")
-                                    availableLanguages?.take(5)?.forEach { lang ->
-                                        Log.d(TAG, "Language: $lang")
-                                    }
-                                    
-                                    val defaultLanguage = tts.defaultLanguage
-                                    Log.d(TAG, "Default language: $defaultLanguage")
-                                    
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                                        val voices = tts.voices
-                                        Log.d(TAG, "Available voices: ${voices?.size ?: 0}")
-                                        voices?.take(3)?.forEach { voice ->
-                                            Log.d(TAG, "Voice: ${voice.name} - ${voice.locale}")
-                                        }
-                                    }
-                                } catch (e: Exception) {
-                                    Log.w(TAG, "Could not get TTS voice info: ${e.message}")
-                                }
-                                
-                                // Set language with fallback
-                                val targetLocale = Locale.forLanguageTag(config.language)
-                                val langResult = tts.setLanguage(targetLocale)
-                                
-                                when (langResult) {
-                                    TextToSpeech.LANG_MISSING_DATA -> {
-                                        Log.w(TAG, "Language data missing for ${config.language}, trying default")
-                                        val defaultResult = tts.setLanguage(Locale.getDefault())
-                                        if (defaultResult == TextToSpeech.LANG_MISSING_DATA || defaultResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                                            Log.w(TAG, "Default language also not supported, trying English")
-                                            tts.setLanguage(Locale.ENGLISH)
-                                        }
-                                    }
-                                    TextToSpeech.LANG_NOT_SUPPORTED -> {
-                                        Log.w(TAG, "Language not supported: ${config.language}, using default")
-                                        tts.setLanguage(Locale.getDefault())
-                                    }
-                                    else -> {
-                                        Log.d(TAG, "Language set successfully: ${config.language}")
-                                    }
-                                }
-                                
-                                // Set speech rate and pitch
-                                tts.setSpeechRate(config.speechRate)
-                                tts.setPitch(config.pitch)
-                                
-                                isInitialized = true
-                                initializationError = null
-                                Log.d(TAG, "TTS engine ${engineName ?: "default"} initialized successfully")
-                                
-                            } catch (e: Exception) {
-                                Log.e(TAG, "Error during TTS setup: ${e.message}")
-                                textToSpeech?.shutdown()
-                                textToSpeech = null
-                                tryNextEngine(engines, index + 1)
-                            }
+                            Log.d(TAG, "Final fallback TTS engine: ${tts.defaultEngine}")
+                            setupTTSConfiguration(tts)
                         }
-                    }
-                    TextToSpeech.ERROR -> {
-                        Log.e(TAG, "TTS initialization failed for engine: ${engineName ?: "default"} (status: ERROR)")
-                        // Try next engine
-                        textToSpeech?.shutdown()
-                        textToSpeech = null
-                        tryNextEngine(engines, index + 1)
-                    }
-                    -1 -> {
-                        Log.e(TAG, "TTS Error: Engine not available or voice data missing for engine: ${engineName ?: "default"}")
-                        // Try next engine
-                        textToSpeech?.shutdown()
-                        textToSpeech = null
-                        tryNextEngine(engines, index + 1)
                     }
                     else -> {
-                        Log.w(TAG, "Unknown TTS initialization status: $status for engine: ${engineName ?: "default"}")
-                        
-                        // Log specific error reasons for common status codes
-                        when (status) {
-                            TextToSpeech.ERROR_INVALID_REQUEST -> Log.e(TAG, "TTS Error: Invalid request")
-                            TextToSpeech.ERROR_NETWORK -> Log.e(TAG, "TTS Error: Network error")
-                            TextToSpeech.ERROR_NETWORK_TIMEOUT -> Log.e(TAG, "TTS Error: Network timeout")
-                            TextToSpeech.ERROR_NOT_INSTALLED_YET -> Log.e(TAG, "TTS Error: Voice data not installed")
-                            TextToSpeech.ERROR_OUTPUT -> Log.e(TAG, "TTS Error: Output error")
-                            TextToSpeech.ERROR_SERVICE -> Log.e(TAG, "TTS Error: Service error")
-                            TextToSpeech.ERROR_SYNTHESIS -> Log.e(TAG, "TTS Error: Synthesis error")
-                            else -> Log.e(TAG, "TTS Error: Unknown status code $status")
-                        }
-                        
-                        // Try next engine
+                        Log.e(TAG, "System default fallback failed with status: $status")
+                        initializationError = "No TTS engine available on this device"
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception in system default fallback: ${e.message}")
+            initializationError = "No TTS engine available on this device"
+        }
+    }
+    
+    private fun handleTTSInitializationResult(status: Int, engineName: String?, engines: List<String?>, index: Int) {
+        when (status) {
+            TextToSpeech.SUCCESS -> {
+                textToSpeech?.let { tts ->
+                    try {
+                        Log.d(TAG, "TTS initialized successfully with engine: ${engineName ?: "default"}")
+                        isInitialized = true
+                        initializationError = null
+                        setupTTSConfiguration(tts)
+                        Log.d(TAG, "TTS engine ${engineName ?: "default"} initialized successfully")
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error during TTS setup: ${e.message}")
                         textToSpeech?.shutdown()
                         textToSpeech = null
                         tryNextEngine(engines, index + 1)
                     }
                 }
-            }, engineName)
+            }
+            TextToSpeech.ERROR -> {
+                Log.e(TAG, "TTS initialization failed for engine: ${engineName ?: "default"} (status: ERROR)")
+                // Try next engine
+                textToSpeech?.shutdown()
+                textToSpeech = null
+                tryNextEngine(engines, index + 1)
+            }
+            -1 -> {
+                Log.e(TAG, "TTS Error: Engine not available or voice data missing for engine: ${engineName ?: "default"}")
+                // Try next engine
+                textToSpeech?.shutdown()
+                textToSpeech = null
+                tryNextEngine(engines, index + 1)
+            }
+            else -> {
+                Log.w(TAG, "Unknown TTS initialization status: $status for engine: ${engineName ?: "default"}")
+                
+                // Log specific error reasons for common status codes
+                when (status) {
+                    TextToSpeech.ERROR_INVALID_REQUEST -> Log.e(TAG, "TTS Error: Invalid request")
+                    TextToSpeech.ERROR_NETWORK -> Log.e(TAG, "TTS Error: Network error")
+                    TextToSpeech.ERROR_NETWORK_TIMEOUT -> Log.e(TAG, "TTS Error: Network timeout")
+                    TextToSpeech.ERROR_NOT_INSTALLED_YET -> Log.e(TAG, "TTS Error: Voice data not installed")
+                    TextToSpeech.ERROR_OUTPUT -> Log.e(TAG, "TTS Error: Output error")
+                    TextToSpeech.ERROR_SERVICE -> Log.e(TAG, "TTS Error: Service error")
+                    TextToSpeech.ERROR_SYNTHESIS -> Log.e(TAG, "TTS Error: Synthesis error")
+                    else -> Log.e(TAG, "TTS Error: Unknown status code $status")
+                }
+                
+                // Try next engine
+                textToSpeech?.shutdown()
+                textToSpeech = null
+                tryNextEngine(engines, index + 1)
+            }
+        }
+    }
+    
+    private fun setupTTSConfiguration(tts: TextToSpeech) {
+        try {
+            Log.d(TAG, "Setting up TTS configuration")
+            
+            // Check available languages and voices
+            try {
+                val availableLanguages = tts.availableLanguages
+                Log.d(TAG, "Available languages: ${availableLanguages?.size ?: 0}")
+                availableLanguages?.take(5)?.forEach { lang ->
+                    Log.d(TAG, "Language: $lang")
+                }
+                
+                val defaultLanguage = tts.defaultLanguage
+                Log.d(TAG, "Default language: $defaultLanguage")
+                
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    val voices = tts.voices
+                    Log.d(TAG, "Available voices: ${voices?.size ?: 0}")
+                    voices?.take(3)?.forEach { voice ->
+                        Log.d(TAG, "Voice: ${voice.name} - ${voice.locale}")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not get TTS voice info: ${e.message}")
+            }
+            
+            // Set language with fallback
+            val targetLocale = Locale.forLanguageTag(config.language)
+            val langResult = tts.setLanguage(targetLocale)
+            
+            when (langResult) {
+                TextToSpeech.LANG_MISSING_DATA -> {
+                    Log.w(TAG, "Language data missing for ${config.language}, trying default")
+                    val defaultResult = tts.setLanguage(Locale.getDefault())
+                    if (defaultResult == TextToSpeech.LANG_MISSING_DATA || defaultResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        Log.w(TAG, "Default language also not supported, trying English")
+                        tts.setLanguage(Locale.ENGLISH)
+                    }
+                }
+                TextToSpeech.LANG_NOT_SUPPORTED -> {
+                    Log.w(TAG, "Language not supported: ${config.language}, using default")
+                    tts.setLanguage(Locale.getDefault())
+                }
+                else -> {
+                    Log.d(TAG, "Language set successfully: ${config.language}")
+                }
+            }
+            
+            // Set speech rate and pitch
+            tts.setSpeechRate(config.speechRate)
+            tts.setPitch(config.pitch)
+            
+            // Set up utterance progress listener
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                    Log.d(TAG, "TTS started speaking: $utteranceId")
+                }
+                
+                override fun onDone(utteranceId: String?) {
+                    Log.d(TAG, "TTS finished speaking: $utteranceId")
+                }
+                
+                override fun onError(utteranceId: String?) {
+                    Log.e(TAG, "TTS error during speech: $utteranceId")
+                }
+            })
+            
+            Log.d(TAG, "TTS engine fully configured and ready")
         } catch (e: Exception) {
-            Log.e(TAG, "Exception creating TTS for engine ${engineName ?: "default"}: ${e.message}")
-            tryNextEngine(engines, index + 1)
+            Log.e(TAG, "Error in setupTTSConfiguration: ${e.message}")
         }
     }
     
@@ -747,6 +884,73 @@ class AndroidTTSEngine @Inject constructor(
         }
     }
     
+    /**
+     * Force engine detection and log all findings for debugging Xiaomi devices
+     */
+    fun debugEngineDetection() {
+        Log.d(TAG, "=== Starting comprehensive TTS engine detection ===")
+        
+        // Force re-detection
+        getAvailableTTSEngines()
+        
+        // Log system TTS settings
+        try {
+            val resolver = context.contentResolver
+            val defaultSynth = android.provider.Settings.Secure.getString(resolver, "tts_default_synth")
+            val defaultRate = android.provider.Settings.Secure.getString(resolver, "tts_default_rate")
+            val defaultPitch = android.provider.Settings.Secure.getString(resolver, "tts_default_pitch")
+            
+            Log.d(TAG, "System TTS Settings:")
+            Log.d(TAG, "  Default Synth: $defaultSynth")
+            Log.d(TAG, "  Default Rate: $defaultRate")
+            Log.d(TAG, "  Default Pitch: $defaultPitch")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error reading system TTS settings: ${e.message}")
+        }
+        
+        // Log all detected engines
+        Log.d(TAG, "Detected TTS Engines (${availableEngines.size}):")
+        availableEngines.forEachIndexed { index, engine ->
+            Log.d(TAG, "  Engine $index: ${engine.name} - ${engine.label}")
+        }
+        
+        // Test system default TTS creation
+        try {
+            Log.d(TAG, "Testing system default TTS creation...")
+            var testTTS: TextToSpeech? = null
+            testTTS = TextToSpeech(context) { status ->
+                Log.d(TAG, "Test TTS initialization status: $status")
+                when (status) {
+                    TextToSpeech.SUCCESS -> {
+                        Log.d(TAG, "Test TTS initialized successfully")
+                        try {
+                            val defaultEngine = testTTS?.defaultEngine
+                            Log.d(TAG, "Test TTS default engine: $defaultEngine")
+                            
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                                val voices = testTTS?.voices
+                                Log.d(TAG, "Test TTS available voices: ${voices?.size ?: 0}")
+                                voices?.take(3)?.forEach { voice ->
+                                    Log.d(TAG, "  Voice: ${voice.name} (${voice.locale})")
+                                }
+                            }
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Error getting test TTS info: ${e.message}")
+                        }
+                        testTTS?.shutdown()
+                    }
+                    else -> {
+                        Log.e(TAG, "Test TTS initialization failed with status: $status")
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error creating test TTS: ${e.message}")
+        }
+        
+        Log.d(TAG, "=== Engine detection complete ===")
+    }
+    
     override fun setSpeechRate(rate: Float) {
         textToSpeech?.setSpeechRate(rate)
     }
@@ -770,6 +974,32 @@ class AndroidTTSEngine @Inject constructor(
             textToSpeech = null
             isInitialized = false
             initializationError = null
+        }
+    }
+    
+    private fun checkTTSDataAvailability(engineName: String?, callback: (Boolean) -> Unit) {
+        try {
+            val intent = Intent(TextToSpeech.Engine.ACTION_CHECK_TTS_DATA)
+            if (engineName != null) {
+                intent.setPackage(engineName)
+            }
+            
+            // Check if the intent can be resolved
+            val packageManager = context.packageManager
+            val activities = packageManager.queryIntentActivities(intent, 0)
+            
+            if (activities.isNotEmpty()) {
+                Log.d(TAG, "TTS data check intent can be resolved for engine: $engineName")
+                callback(true)
+            } else {
+                Log.w(TAG, "TTS data check intent cannot be resolved for engine: $engineName")
+                // Still try to initialize - some engines might work without explicit data check
+                callback(true)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error checking TTS data availability for engine: $engineName", e)
+            // Assume data is available and let the TTS initialization handle any issues
+            callback(true)
         }
     }
 }
