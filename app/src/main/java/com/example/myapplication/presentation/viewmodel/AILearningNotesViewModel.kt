@@ -213,8 +213,13 @@ class AILearningNotesViewModel @Inject constructor(
                         ) 
                     }
                     
-                    // Play the AI explanation using text-to-speech
-                    textToSpeechUseCase.speak(note.aiResponse)
+                    // Play the translation and explanation using text-to-speech
+                    val ttsContent = if (note.explanationResponse != null) {
+                        "${note.translationResponse}. ${note.explanationResponse}"
+                    } else {
+                        note.translationResponse
+                    }
+                    textToSpeechUseCase.speak(ttsContent)
                         .catch { exception ->
                             _uiState.update { 
                                 it.copy(
@@ -293,10 +298,11 @@ class AILearningNotesViewModel @Inject constructor(
                     val query = searchQuery.lowercase()
                     val matchesFileName = note.audioFileName.lowercase().contains(query)
                     val matchesOriginalText = note.originalText.lowercase().contains(query)
-                    val matchesAiResponse = note.aiResponse.lowercase().contains(query)
+                    val matchesTranslation = note.translationResponse.lowercase().contains(query)
+                    val matchesExplanation = note.explanationResponse?.lowercase()?.contains(query) ?: false
                     val matchesTags = note.tags.any { it.lowercase().contains(query) }
                     
-                    if (!matchesFileName && !matchesOriginalText && !matchesAiResponse && !matchesTags) {
+                    if (!matchesFileName && !matchesOriginalText && !matchesTranslation && !matchesExplanation && !matchesTags) {
                         return@filter false
                     }
                 }

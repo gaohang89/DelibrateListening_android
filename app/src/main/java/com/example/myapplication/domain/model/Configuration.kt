@@ -8,7 +8,8 @@ data class Configuration(
     val rewindSpeed: Float = 0.5f,
     val defaultPlaybackSpeed: Float = 1.0f,
     val appVersion: String = "1.0",
-    val appName: String = "Audio Player"
+    val appName: String = "Audio Player",
+    val enableAIExplanation: Boolean = true
 ) {
     companion object {
         val DEFAULT = Configuration()

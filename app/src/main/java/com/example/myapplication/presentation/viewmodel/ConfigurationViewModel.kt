@@ -75,6 +75,40 @@ class ConfigurationViewModel @Inject constructor(
         }
     }
     
+    fun updateDefaultPlaybackSpeed(speed: Float) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            
+            configurationRepository.updateDefaultPlaybackSpeed(speed)
+                .onSuccess {
+                    // Configuration will be updated via the flow
+                }
+                .onFailure { exception ->
+                    _uiState.value = _uiState.value.copy(
+                        error = "Failed to update playback speed: ${exception.message}",
+                        isLoading = false
+                    )
+                }
+        }
+    }
+    
+    fun updateEnableAIExplanation(enabled: Boolean) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            
+            configurationRepository.updateEnableAIExplanation(enabled)
+                .onSuccess {
+                    // Configuration will be updated via the flow
+                }
+                .onFailure { exception ->
+                    _uiState.value = _uiState.value.copy(
+                        error = "Failed to update AI explanation setting: ${exception.message}",
+                        isLoading = false
+                    )
+                }
+        }
+    }
+    
 
     
     fun showResetDialog() {

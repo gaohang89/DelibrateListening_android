@@ -4,15 +4,17 @@ import java.time.LocalDateTime
 import com.example.myapplication.domain.constants.AppConstants
 
 /**
- * Domain model representing an AI learning note that contains explanations
- * and context from AI interactions during audio playback.
+ * Domain model representing an AI learning note that contains translations
+ * and explanations from AI interactions during audio playbook.
  *
  * @property id Unique identifier for the note
  * @property audioFileName Name of the audio file being played when note was created
  * @property audioTimestamp Timestamp in the audio where the interaction occurred (in milliseconds)
  * @property originalText The original text extracted from speech recognition
- * @property aiPrompt The prompt sent to the AI model
- * @property aiResponse The AI model's response/explanation
+ * @property translationPrompt The prompt sent to the AI model for translation
+ * @property translationResponse The AI model's translation response
+ * @property explanationPrompt The prompt sent to the AI model for explanation (optional)
+ * @property explanationResponse The AI model's explanation response (optional)
  * @property audioResponse The generated audio response (file path or data)
  * @property createdAt When the note was created
  * @property tags Optional tags for categorization
@@ -23,8 +25,10 @@ data class AILearningNote(
     val audioFileName: String,
     val audioTimestamp: Long,
     val originalText: String,
-    val aiPrompt: String,
-    val aiResponse: String,
+    val translationPrompt: String,
+    val translationResponse: String,
+    val explanationPrompt: String? = null,
+    val explanationResponse: String? = null,
     val audioResponse: String? = null,
     val createdAt: LocalDateTime,
     val tags: List<String> = emptyList(),

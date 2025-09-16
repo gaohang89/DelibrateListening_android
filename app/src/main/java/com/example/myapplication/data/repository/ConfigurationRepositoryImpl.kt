@@ -21,6 +21,7 @@ class ConfigurationRepositoryImpl @Inject constructor(
         private const val KEY_REWIND_TIME = "rewind_time_seconds"
         private const val KEY_REWIND_SPEED = "rewind_speed"
         private const val KEY_DEFAULT_PLAYBACK_SPEED = "default_playback_speed"
+        private const val KEY_ENABLE_AI_EXPLANATION = "enable_ai_explanation"
     }
     
     private val sharedPreferences: SharedPreferences = 
@@ -76,12 +77,26 @@ class ConfigurationRepositoryImpl @Inject constructor(
     
 
     
+    override suspend fun updateEnableAIExplanation(enabled: Boolean): Result<Unit> {
+        return try {
+            sharedPreferences.edit()
+                .putBoolean(KEY_ENABLE_AI_EXPLANATION, enabled)
+                .apply()
+            
+            _configuration.value = _configuration.value.copy(enableAIExplanation = enabled)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+    
     override suspend fun updateConfiguration(configuration: Configuration): Result<Unit> {
         return try {
             sharedPreferences.edit()
                 .putInt(KEY_REWIND_TIME, configuration.rewindTimeSeconds)
                 .putFloat(KEY_REWIND_SPEED, configuration.rewindSpeed)
                 .putFloat(KEY_DEFAULT_PLAYBACK_SPEED, configuration.defaultPlaybackSpeed)
+                .putBoolean(KEY_ENABLE_AI_EXPLANATION, configuration.enableAIExplanation)
                 .apply()
             
             _configuration.value = configuration
@@ -114,6 +129,10 @@ class ConfigurationRepositoryImpl @Inject constructor(
             defaultPlaybackSpeed = sharedPreferences.getFloat(
                 KEY_DEFAULT_PLAYBACK_SPEED,
                 Configuration.DEFAULT.defaultPlaybackSpeed
+            ),
+            enableAIExplanation = sharedPreferences.getBoolean(
+                KEY_ENABLE_AI_EXPLANATION,
+                Configuration.DEFAULT.enableAIExplanation
             )
         )
     }

@@ -351,7 +351,7 @@ private fun NoteCard(
             
             // AI Explanation Preview
             Text(
-                text = "AI: ${note.aiResponse}",
+                text = "Translation: ${note.translationResponse}",
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
@@ -582,9 +582,9 @@ private fun NoteDetailDialog(
                     
                     Spacer(modifier = Modifier.height(16.dp))
                     
-                    // AI Explanation
+                    // AI Translation
                     Text(
-                        text = "AI Explanation:",
+                        text = "Translation:",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -593,10 +593,30 @@ private fun NoteDetailDialog(
                     Spacer(modifier = Modifier.height(4.dp))
                     
                     Text(
-                        text = note.aiResponse,
+                        text = note.translationResponse,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    
+                    // AI Explanation (if available)
+                    if (note.explanationResponse != null) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        
+                        Text(
+                            text = "Explanation:",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        
+                        Spacer(modifier = Modifier.height(4.dp))
+                        
+                        Text(
+                            text = note.explanationResponse,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
                     
                     // Tags
                     if (note.tags.isNotEmpty()) {

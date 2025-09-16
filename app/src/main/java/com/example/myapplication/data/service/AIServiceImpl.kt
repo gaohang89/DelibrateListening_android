@@ -6,9 +6,11 @@ import com.example.myapplication.domain.service.AIServiceResult
 import com.example.myapplication.domain.service.AIService
 import com.example.myapplication.domain.service.AIProvider
 import com.example.myapplication.data.config.AIConfigLoader
+import com.example.myapplication.domain.repository.ConfigurationRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.*
@@ -29,7 +31,8 @@ import com.example.myapplication.domain.constants.AppConstants
  */
 @Singleton
 class AIServiceImpl @Inject constructor(
-    private val aiConfigLoader: AIConfigLoader
+    private val aiConfigLoader: AIConfigLoader,
+    private val configurationRepository: ConfigurationRepository
 ) : AIService {
     
     private var currentConfig: AIServiceConfig
@@ -56,24 +59,38 @@ class AIServiceImpl @Inject constructor(
         context: String?,
         useLocalFirst: Boolean
     ): Flow<AIServiceResult> = flow {
-        emit(AIServiceResult.Processing(0.1f))
-        
-        if (useLocalFirst && isLocalAIAvailable()) {
-            generateWithLocalAI(text).collect { result ->
-                emit(result)
-                // If local AI fails or produces poor results, try cloud fallback
-                if (result is AIServiceResult.Error && isCloudAIAvailable()) {
-                    generateWithCloudAI(text, context).collect { cloudResult ->
-                        emit(cloudResult)
+        try {
+            // Get current configuration to check if explanation is enabled
+            val configuration = configurationRepository.getConfiguration().first()
+            
+            // Always generate translation first
+            generateTranslation(text, context).collect { result ->
+                when (result) {
+                    is AIServiceResult.Success -> {
+                        // Emit translation result
+                        emit(result)
+                        
+                        // If explanation is enabled, generate explanation as well
+                        if (configuration.enableAIExplanation) {
+                            generateExplanationOnly(text, context).collect { explanationResult ->
+                                emit(explanationResult)
+                            }
+                        }
+                    }
+                    is AIServiceResult.Error -> {
+                        emit(result)
+                        return@collect
+                    }
+                    is AIServiceResult.Processing -> {
+                        emit(result)
+                    }
+                    is AIServiceResult.Started -> {
+                        emit(result)
                     }
                 }
             }
-        } else if (isCloudAIAvailable()) {
-            generateWithCloudAI(text, context).collect { result ->
-                emit(result)
-            }
-        } else {
-            emit(AIServiceResult.Error("No AI service available"))
+        } catch (e: Exception) {
+            emit(AIServiceResult.Error("AI service failed: ${e.message}", e))
         }
     }
     
@@ -123,10 +140,13 @@ class AIServiceImpl @Inject constructor(
             val config = currentConfig
             emit(AIServiceResult.Processing(0.3f))
 
-            var promptText = """
-                你是一个有经验的英语老师，我正在练习英语听力，我听到下面这段没听太清楚也不太理解，请你帮我翻译成中文并帮助我理解
+            val promptTranslate = """你是一个有经验的英语老师，我正在练习英语听力，我听到下面这段没听太清楚也不太理解，请你帮我翻译成中文，
+                需要注意的是这是一段音频的截取，然后通过语音识别生成的文字，所以并不保证开头和结尾是完整、连贯的，也可能会有错
+                误的识别结果,你应该保持警觉并修正可能的错误识别,给出尽量合理连贯的中文翻译，不要添加多余信息。"""
+
+            val promptText = """你是一个有经验的英语老师，我正在练习英语听力，我听到下面这段没听太清楚也不太理解，请你帮助我理解
                 ，需要注意的是这是一段音频的截取，然后通过语音识别生成的文字，所以并不保证开头和结尾是完整、连贯的，也可能会有错
-                误的识别结果,你应该保持警觉并修正可能的错误识别。 输出格式如下：先翻译，然后给出解释，解释包括但不限于(段落里有
+                误的识别结果,你应该保持警觉并修正可能的错误识别。 输出格式如下：给出解释，解释包括但不限于(段落里有
                 的就解释，没有就跳过不要硬凑)：上下文理解、语法构成、惯用语或固定搭配、俚语、典故、轶事、长难句拆解、高阶单词及
                 用法、常见单词的不常见用法等。整体力求精简有力，一些常见的点就不用赘述了，只解释难点，痛点，易错点，特殊用法，
                 高级用法，精彩有表现力的用法等，精准点穴。记住，重点是在学英语，你在解释时要往如何帮我学好英语这方面去靠，
@@ -179,6 +199,110 @@ class AIServiceImpl @Inject constructor(
     
     override fun updateConfig(config: AIServiceConfig) {
         currentConfig = config
+    }
+
+    /**
+     * Generate translation for the given text.
+     */
+    suspend fun generateTranslation(
+        text: String,
+        context: String? = null
+    ): Flow<AIServiceResult> = flow {
+        emit(AIServiceResult.Processing(0.1f))
+        
+        try {
+            // Check if cloud AI is configured
+            if (!aiConfigLoader.isCloudConfigured()) {
+                emit(AIServiceResult.Error("Cloud AI not configured. Please check your API configuration in ai_config.properties."))
+                return@flow
+            }
+            
+            val config = currentConfig
+            emit(AIServiceResult.Processing(0.3f))
+
+            val promptTranslate = "你是一个有经验的英语老师，我正在练习英语听力，我听到下面这段没听太清楚也不太理解，请你帮我翻译成中文，" +
+                "需要注意的是这是一段音频的截取，然后通过语音识别生成的文字，所以并不保证开头和结尾是完整、连贯的，也可能会有错" +
+                "误的识别结果,你应该保持警觉并修正可能的错误识别,给出尽量合理连贯的中文翻译，不要添加多余信息。"
+            
+            // Prepare the prompt with context if available
+            val fullPrompt = if (context != null) {
+                "Context: $context\n\n$promptTranslate: $text"
+            } else {
+                "$promptTranslate: $text"
+            }
+            
+            emit(AIServiceResult.Processing(0.5f))
+            
+            // Make actual API call to OpenAI/DeepSeek
+            val response = withContext(Dispatchers.IO) {
+                makeOpenAIRequest(fullPrompt, config)
+            }
+            
+            emit(AIServiceResult.Processing(0.9f))
+            
+            emit(AIServiceResult.Success(
+                explanation = response.explanation,
+                confidence = 0.85f,
+                tokensUsed = response.tokensUsed
+            ))
+            
+        } catch (e: Exception) {
+            emit(AIServiceResult.Error("Translation failed: ${e.message}", e))
+        }
+    }
+
+    /**
+     * Generate explanation for the given text.
+     */
+    suspend fun generateExplanationOnly(
+        text: String,
+        context: String? = null
+    ): Flow<AIServiceResult> = flow {
+        emit(AIServiceResult.Processing(0.1f))
+        
+        try {
+            // Check if cloud AI is configured
+            if (!aiConfigLoader.isCloudConfigured()) {
+                emit(AIServiceResult.Error("Cloud AI not configured. Please check your API configuration in ai_config.properties."))
+                return@flow
+            }
+            
+            val config = currentConfig
+            emit(AIServiceResult.Processing(0.3f))
+
+            val promptExplanation = "你是一个有经验的英语老师，我正在练习英语听力，我听到下面这段没听太清楚也不太理解，请你帮助我理解" +
+                "，需要注意的是这是一段音频的截取，然后通过语音识别生成的文字，所以并不保证开头和结尾是完整、连贯的，也可能会有错" +
+                "误的识别结果,你应该保持警觉并修正可能的错误识别。 输出格式如下：给出解释，解释包括但不限于(段落里有" +
+                "的就解释，没有就跳过不要硬凑)：上下文理解、语法构成、惯用语或固定搭配、俚语、典故、轶事、长难句拆解、高阶单词及" +
+                "用法、常见单词的不常见用法等。整体力求精简有力，一些常见的点就不用赘述了，只解释难点，痛点，易错点，特殊用法，" +
+                "高级用法，精彩有表现力的用法等，精准点穴。记住，重点是在学英语，你在解释时要往如何帮我学好英语这方面去靠，" +
+                "不要硬凑内容"
+            
+            // Prepare the prompt with context if available
+            val fullPrompt = if (context != null) {
+                "Context: $context\n\n$promptExplanation: $text"
+            } else {
+                "$promptExplanation: $text"
+            }
+            
+            emit(AIServiceResult.Processing(0.5f))
+            
+            // Make actual API call to OpenAI/DeepSeek
+            val response = withContext(Dispatchers.IO) {
+                makeOpenAIRequest(fullPrompt, config)
+            }
+            
+            emit(AIServiceResult.Processing(0.9f))
+            
+            emit(AIServiceResult.Success(
+                explanation = response.explanation,
+                confidence = 0.85f,
+                tokensUsed = response.tokensUsed
+            ))
+            
+        } catch (e: Exception) {
+            emit(AIServiceResult.Error("Explanation failed: ${e.message}", e))
+        }
     }
     
     /**

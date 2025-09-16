@@ -79,14 +79,15 @@ abstract class AIModule {
             return Room.databaseBuilder(
                 context,
                 AppDatabase::class.java,
-                "ai_learning_database"
+                "app_database" // Match the name in AppDatabase.kt
             )
-            .fallbackToDestructiveMigration() // For development - remove in production
+            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .fallbackToDestructiveMigration() // TODO: Replace with proper migrations in production
             .build()
         }
         
         /**
-         * Provide AI learning notes DAO.
+         * Provide AI learning note DAO.
          */
         @Provides
         @Singleton
@@ -106,7 +107,7 @@ abstract class AIModule {
         }
         
         /**
-         * Provide AI button use case.
+         * Provide AI button use case with all dependencies.
          */
         @Provides
         @Singleton

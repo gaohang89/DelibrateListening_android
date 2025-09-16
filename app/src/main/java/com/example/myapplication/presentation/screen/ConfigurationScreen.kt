@@ -79,6 +79,7 @@ fun ConfigurationScreen(
                 configuration = uiState.configuration,
                 onRewindTimeChanged = viewModel::updateRewindTime,
                 onRewindSpeedChanged = viewModel::updateRewindSpeed,
+                onEnableAIExplanationChanged = viewModel::updateEnableAIExplanation,
                 isLoading = uiState.isLoading
             )
             
@@ -105,6 +106,7 @@ fun PlaybackSettingsSection(
     configuration: Configuration,
     onRewindTimeChanged: (Int) -> Unit,
     onRewindSpeedChanged: (Float) -> Unit,
+    onEnableAIExplanationChanged: (Boolean) -> Unit,
     isLoading: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -142,7 +144,12 @@ fun PlaybackSettingsSection(
             enabled = !isLoading
         )
         
-
+        // AI Explanation Setting
+        AIExplanationToggle(
+            enabled = configuration.enableAIExplanation,
+            onToggle = onEnableAIExplanationChanged,
+            isLoading = isLoading
+        )
     }
 }
 
@@ -256,9 +263,47 @@ fun RewindSpeedSelector(
     }
 }
 
-
-
-
+@Composable
+fun AIExplanationToggle(
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    isLoading: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "AI Explanation",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Medium
+        )
+        
+        Text(
+            text = "Enable AI to provide explanations along with translations",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (enabled) "Enabled" else "Disabled",
+                style = MaterialTheme.typography.bodyLarge
+            )
+            
+            Switch(
+                checked = enabled,
+                onCheckedChange = onToggle,
+                enabled = !isLoading
+            )
+        }
+    }
+}
 
 @Composable
 fun AboutSection(

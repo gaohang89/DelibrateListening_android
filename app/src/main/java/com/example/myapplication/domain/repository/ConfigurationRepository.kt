@@ -29,6 +29,11 @@ interface ConfigurationRepository {
     suspend fun updateDefaultPlaybackSpeed(speed: Float): Result<Unit>
     
     /**
+     * Update AI explanation enabled setting
+     */
+    suspend fun updateEnableAIExplanation(enabled: Boolean): Result<Unit>
+    
+    /**
      * Update entire configuration
      */
     suspend fun updateConfiguration(configuration: Configuration): Result<Unit>

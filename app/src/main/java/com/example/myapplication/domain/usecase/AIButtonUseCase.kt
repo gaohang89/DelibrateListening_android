@@ -143,15 +143,16 @@ class AIButtonUseCase @Inject constructor(
                     }
                 }
                 
-                if (audioFile == null) {
+                val capturedAudioFile = audioFile
+                if (capturedAudioFile == null) {
                     android.util.Log.e("AIButtonUseCase", "Audio file is null after capture")
                     emit(AILearningWorkflowResult.Error("Failed to capture audio"))
                     return@flow
                 }
                 
                 // Continue with existing workflow
-                android.util.Log.d("AIButtonUseCase", "Starting workflow with audio file: ${audioFile.absolutePath}, timestamp: $extractionStartPosition")
-                executeWorkflowWithAudioFile(audioFile!!, useLocalFirst, extractionStartPosition).collect { result ->
+                android.util.Log.d("AIButtonUseCase", "Starting workflow with audio file: ${capturedAudioFile.absolutePath}, timestamp: $extractionStartPosition")
+                executeWorkflowWithAudioFile(capturedAudioFile, useLocalFirst, extractionStartPosition).collect { result ->
                     android.util.Log.d("AIButtonUseCase", "Workflow result: $result")
                     emit(result)
                 }
@@ -275,40 +276,49 @@ class AIButtonUseCase @Inject constructor(
          audioFile: File? = null,
          audioTimestamp: Long = 0L
      ): Flow<AILearningWorkflowResult> = flow {
-        // Step 2: AI Processing
+        // Step 2: AI Processing (Translation + Conditional Explanation)
         emit(AILearningWorkflowResult.ProcessingAI)
         
-        var aiExplanation = ""
-         aiService.generateExplanation(transcribedText)
-             .catch { throwable ->
-                 emit(AILearningWorkflowResult.Error("AI processing failed: ${throwable.message}"))
-                 return@catch
-             }
-             .collect { result ->
+        var aiResponse: String? = null
+        
+        try {
+            aiService.generateExplanation(transcribedText).collect { result ->
                  when (result) {
                      is AIServiceResult.Success -> {
-                         aiExplanation = result.explanation
-                         emit(AILearningWorkflowResult.AIProcessed(aiExplanation))
+                         aiResponse = result.explanation
+                         emit(AILearningWorkflowResult.AIProcessed(result.explanation))
                      }
                      is AIServiceResult.Error -> {
-                         emit(AILearningWorkflowResult.Error(result.message))
+                         emit(AILearningWorkflowResult.Error("AI processing failed: ${result.message}", result.throwable))
                          return@collect
                      }
-                     else -> { /* Handle processing states */ }
+                     is AIServiceResult.Processing -> {
+                         // Continue processing
+                     }
+                     is AIServiceResult.Started -> {
+                         // AI processing started
+                     }
                  }
              }
+        } catch (e: Exception) {
+            emit(AILearningWorkflowResult.Error("AI processing failed: ${e.message}", e))
+            return@flow
+        }
         
-        if (aiExplanation.isBlank()) {
-             emit(AILearningWorkflowResult.Error("AI failed to generate explanation"))
-             return@flow
-         }
+        if (aiResponse.isNullOrBlank()) {
+            emit(AILearningWorkflowResult.Error("AI failed to generate response"))
+            return@flow
+        }
         
-        // Step 3: Text-to-Speech
+        // Step 3: Text-to-Speech (for translation, and explanation if available)
         emit(AILearningWorkflowResult.GeneratingSpeech)
+        
+        // Determine what content to synthesize for TTS
+        val ttsContent = aiResponse!!
         
         var speechFile: File? = null
         var ttsCompleted = false
-         textToSpeechService.synthesizeSpeech(aiExplanation, useLocalFirst = true, saveToFile = true)
+         textToSpeechService.synthesizeSpeech(ttsContent, useLocalFirst = true, saveToFile = true)
              .catch { throwable ->
                  // TTS failure is not critical, continue with saving the note
                  ttsCompleted = true
@@ -343,8 +353,10 @@ class AIButtonUseCase @Inject constructor(
              audioFileName = audioFile?.name ?: "PCM_DATA",
              audioTimestamp = audioTimestamp,
              originalText = transcribedText,
-             aiPrompt = "Explain this: $transcribedText",
-             aiResponse = aiExplanation,
+             translationPrompt = "Translate this: $transcribedText",
+             translationResponse = aiResponse!!,
+             explanationPrompt = null, // Single response mode
+             explanationResponse = null, // Single response mode
              audioResponse = speechFile?.absolutePath,
              createdAt = LocalDateTime.now()
          )
@@ -363,9 +375,9 @@ class AIButtonUseCase @Inject constructor(
             audioPlayerRepository.pause()
         }
         
-        // Use the TTS service to speak the explanation directly (no file needed)
+        // Use the TTS service to speak the AI response directly (no file needed)
         // This runs asynchronously and doesn't block workflow completion
-        textToSpeechService.speak(aiExplanation)
+        textToSpeechService.speak(aiResponse!!)
             .catch { exception ->
                 // Playback failure is not critical, note is already saved
                 // Resume main audio if it was playing before
@@ -451,6 +463,7 @@ class AIButtonUseCase @Inject constructor(
         // Step 2: AI Processing
         emit(AILearningResult.Processing(AIProcessingStatus.QUERYING_AI, AppConstants.AI.PROGRESS_AI_QUERY_START))
         
+        // Generate AI explanation using service
         var aiResponse = ""
         val aiPrompt = config.aiPromptTemplate.replace("{text}", transcribedText)
         
@@ -488,7 +501,10 @@ class AIButtonUseCase @Inject constructor(
         
         var audioResponsePath: String? = null
         
-        textToSpeechService.synthesizeSpeech(aiResponse, config.useLocalSpeechRecognition, saveToFile = true)
+        // Determine what content to synthesize for TTS
+        val ttsContent = aiResponse
+        
+        textToSpeechService.synthesizeSpeech(ttsContent, config.useLocalSpeechRecognition, saveToFile = true)
             .catch { throwable ->
                 // TTS failure is not critical, we can still save the note without audio
                 emit(AILearningResult.Processing(AIProcessingStatus.GENERATING_AUDIO, AppConstants.AI.PROGRESS_TTS_MID))
@@ -520,8 +536,10 @@ class AIButtonUseCase @Inject constructor(
             audioFileName = audioFileName,
             audioTimestamp = audioTimestamp,
             originalText = transcribedText,
-            aiPrompt = aiPrompt,
-            aiResponse = aiResponse,
+            translationPrompt = aiPrompt,
+            translationResponse = aiResponse,
+            explanationPrompt = null, // Single response mode
+            explanationResponse = null, // Single response mode
             audioResponse = audioResponsePath,
             createdAt = LocalDateTime.now()
         )
@@ -543,10 +561,21 @@ class AIButtonUseCase @Inject constructor(
     suspend fun playNoteAudioResponse(note: AILearningNote): Flow<TextToSpeechResult> {
         return if (note.audioResponse != null && File(note.audioResponse).exists()) {
             // Play saved audio file
-            textToSpeechService.speak(note.aiResponse)
+            // Play existing audio file or generate combined content
+            val ttsContent = if (note.explanationResponse != null) {
+                "${note.translationResponse}. ${note.explanationResponse}"
+            } else {
+                note.translationResponse
+            }
+            textToSpeechService.speak(ttsContent)
         } else {
-            // Generate and play audio on-the-fly
-            textToSpeechService.synthesizeSpeech(note.aiResponse, useLocalFirst = true, saveToFile = false)
+            // Generate and play audio on-the-fly with combined translation and explanation
+            val ttsContent = if (note.explanationResponse != null) {
+                "${note.translationResponse}. ${note.explanationResponse}"
+            } else {
+                note.translationResponse
+            }
+            textToSpeechService.synthesizeSpeech(ttsContent, useLocalFirst = true, saveToFile = false)
         }
     }
     

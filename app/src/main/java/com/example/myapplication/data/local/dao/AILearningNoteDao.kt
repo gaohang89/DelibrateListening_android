@@ -45,8 +45,10 @@ interface AILearningNoteDao {
     @Query("""
         SELECT * FROM ai_learning_notes 
         WHERE originalText LIKE '%' || :query || '%' 
-        OR aiResponse LIKE '%' || :query || '%' 
-        OR aiPrompt LIKE '%' || :query || '%'
+        OR translationResponse LIKE '%' || :query || '%' 
+        OR explanationResponse LIKE '%' || :query || '%'
+        OR translationPrompt LIKE '%' || :query || '%'
+        OR explanationPrompt LIKE '%' || :query || '%'
         ORDER BY createdAt DESC
     """)
     fun searchNotes(query: String): Flow<List<AILearningNoteEntity>>
