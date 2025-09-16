@@ -15,6 +15,11 @@
     <!-- Permission for internet access (AI API calls) -->
     <uses-permission android:name="android.permission.INTERNET" />
     
+    <!-- Bluetooth permissions for headset control -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    
     <!-- TTS related permissions and queries -->
     <uses-permission android:name="android.permission.BIND_TTS_SERVICE" />
     

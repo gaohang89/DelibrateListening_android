@@ -84,7 +84,8 @@ class MediaSessionManager @Inject constructor(
         onPause: () -> Unit,
         onPrevious: () -> Unit,
         onNext: () -> Unit,
-        onSeekTo: (Long) -> Unit
+        onSeekTo: (Long) -> Unit,
+        onAIButton: (() -> Unit)? = null
     ) {
         android.util.Log.d("MediaSessionManager", "setPlaybackCallbacks called, service available: ${audioPlayerService != null}, isBound: $isBound")
         
@@ -94,7 +95,8 @@ class MediaSessionManager @Inject constructor(
                 onPause = onPause,
                 onPrevious = onPrevious,
                 onNext = onNext,
-                onSeekTo = onSeekTo
+                onSeekTo = onSeekTo,
+                onAIButton = onAIButton
             )
             Unit
         }

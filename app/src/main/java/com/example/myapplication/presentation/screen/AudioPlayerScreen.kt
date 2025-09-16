@@ -62,7 +62,11 @@ fun AudioPlayerScreen(
             onPause = { viewModel.pause() },
             onPrevious = { viewModel.onPreviousClicked() },
             onNext = { viewModel.onNextClicked() },
-            onSeekTo = { position -> viewModel.onSeekTo(position) }
+            onSeekTo = { position -> viewModel.onSeekTo(position) },
+            onAIButton = { 
+                android.util.Log.d("AI_DEBUG", "AI Button triggered from Bluetooth headset")
+                viewModel.onAIButtonClicked() 
+            }
         )
     }
     

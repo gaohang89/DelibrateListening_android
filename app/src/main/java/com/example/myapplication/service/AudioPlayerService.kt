@@ -31,6 +31,9 @@ class AudioPlayerService : Service() {
 
     @Inject
     lateinit var audioPlayerRepository: AudioPlayerRepository
+    
+    @Inject
+    lateinit var volumeKeyHandler: VolumeKeyHandler
 
     private lateinit var mediaSession: MediaSessionCompat
     private lateinit var notificationManager: NotificationManager
@@ -232,9 +235,8 @@ class AudioPlayerService : Service() {
     private inner class MediaSessionCallback : MediaSessionCompat.Callback() {
         override fun onPlay() {
             android.util.Log.d("MediaSessionCallback", "onPlay called, callback available: ${this@AudioPlayerService.onPlay != null}")
-            this@AudioPlayerService.onPlay?.invoke() ?: run {
-                android.util.Log.w("MediaSessionCallback", "onPlay callback is null")
-            }
+            // Handle through volume key handler for click detection
+            volumeKeyHandler.handleMediaButtonPress()
         }
 
         override fun onPause() {
@@ -253,9 +255,9 @@ class AudioPlayerService : Service() {
         }
 
         override fun onSkipToNext() {
-            android.util.Log.d("MediaSessionCallback", "onSkipToNext called, callback available: ${this@AudioPlayerService.onNext != null}")
-            this@AudioPlayerService.onNext?.invoke() ?: run {
-                android.util.Log.w("MediaSessionCallback", "onNext callback is null")
+            android.util.Log.d("MediaSessionCallback", "onSkipToNext called - triggering AI button instead of next")
+            this@AudioPlayerService.onAIButton?.invoke() ?: run {
+                android.util.Log.w("MediaSessionCallback", "onAIButton callback is null")
             }
         }
 
@@ -338,7 +340,8 @@ class AudioPlayerService : Service() {
         onPause: () -> Unit,
         onPrevious: () -> Unit,
         onNext: () -> Unit,
-        onSeekTo: (Long) -> Unit
+        onSeekTo: (Long) -> Unit,
+        onAIButton: (() -> Unit)? = null
     ) {
         android.util.Log.d("AudioPlayerService", "setPlaybackCallbacks called")
         this.onPlay = onPlay
@@ -346,6 +349,29 @@ class AudioPlayerService : Service() {
         this.onPrevious = onPrevious
         this.onNext = onNext
         this.onSeekTo = onSeekTo
+        this.onAIButton = onAIButton
+        
+        // Setup volume key handler callbacks
+        volumeKeyHandler.setClickCallbacks(
+            onSingleClick = {
+                // Single click: toggle play/pause
+                if (isPlaying()) {
+                    onPause()
+                } else {
+                    onPlay()
+                }
+            },
+            onDoubleClick = {
+                // Double click: trigger AI button (changed from wind forward)
+                android.util.Log.d("VolumeKeyHandler", "Double click detected - triggering AI button")
+                onAIButton?.invoke()
+            },
+            onTripleClick = {
+                // Triple click: skip to next (wind forward)
+                android.util.Log.d("VolumeKeyHandler", "Triple click detected - triggering next/wind forward")
+                onNext()
+            }
+        )
     }
     
     private var onPlay: (() -> Unit)? = null
@@ -353,4 +379,5 @@ class AudioPlayerService : Service() {
     private var onPrevious: (() -> Unit)? = null
     private var onNext: (() -> Unit)? = null
     private var onSeekTo: ((Long) -> Unit)? = null
+    private var onAIButton: (() -> Unit)? = null
 }
