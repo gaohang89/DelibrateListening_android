@@ -339,10 +339,10 @@ class AIButtonUseCase @Inject constructor(
              }
         
         // Wait for TTS to complete or timeout
-        var waitTime = 0
-        while (!ttsCompleted && waitTime < 10000) { // 10 second timeout
+        var ttsWaitTime = 0
+        while (!ttsCompleted && ttsWaitTime < 10000) { // 10 second timeout
             kotlinx.coroutines.delay(100)
-            waitTime += 100
+            ttsWaitTime += 100
         }
         
         // Step 4: Save Note (moved before TTS playback)
@@ -366,8 +366,20 @@ class AIButtonUseCase @Inject constructor(
         // Emit Success immediately after note is saved - this stops the AI button processing state
         emit(AILearningWorkflowResult.Success(note))
         
-        // Step 5: Auto-play the generated explanation (asynchronously after workflow completion)
+        // Step 5: Wait for rewind to complete before starting TTS
         emit(AILearningWorkflowResult.PlayingExplanation)
+        
+        // Wait for playback speed to return to 1x (indicating rewind completion)
+        // This ensures TTS starts only after the rewind segment finishes playing
+        var waitTime = 0
+        val maxWaitTime = 30000 // 30 seconds maximum wait
+        var currentSpeed = audioPlayerRepository.playbackState.first().playbackSpeed
+        
+        while (currentSpeed != 1.0f && waitTime < maxWaitTime) {
+            kotlinx.coroutines.delay(200) // Check every 200ms
+            waitTime += 200
+            currentSpeed = audioPlayerRepository.playbackState.first().playbackSpeed
+        }
         
         // Pause main audio track before TTS playback to avoid audio conflicts
         val wasPlaying = audioPlayerRepository.playbackState.first().isPlaying
