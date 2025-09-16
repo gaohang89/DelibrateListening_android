@@ -15,6 +15,8 @@ import com.example.myapplication.domain.service.AIService
 import com.example.myapplication.domain.service.SpeechToTextService
 import com.example.myapplication.domain.service.TextToSpeechService
 import com.example.myapplication.domain.usecase.AIButtonUseCase
+import com.example.myapplication.domain.usecase.TextToSpeechUseCase
+import com.example.myapplication.domain.manager.GlobalAudioStateManager
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -114,7 +116,7 @@ abstract class AIModule {
         fun provideAIButtonUseCase(
             speechToTextService: SpeechToTextService,
             aiService: AIService,
-            textToSpeechService: TextToSpeechService,
+            textToSpeechUseCase: TextToSpeechUseCase,
             notesRepository: AILearningNotesRepository,
             audioCaptureService: AudioCaptureService,
             audioPlayerRepository: AudioPlayerRepository
@@ -122,11 +124,20 @@ abstract class AIModule {
             return AIButtonUseCase(
                 speechToTextService = speechToTextService,
                 aiService = aiService,
-                textToSpeechService = textToSpeechService,
+                textToSpeechUseCase = textToSpeechUseCase,
                 notesRepository = notesRepository,
                 audioCaptureService = audioCaptureService,
                 audioPlayerRepository = audioPlayerRepository
             )
+        }
+        
+        /**
+         * Provide GlobalAudioStateManager singleton.
+         */
+        @Provides
+        @Singleton
+        fun provideGlobalAudioStateManager(): GlobalAudioStateManager {
+            return GlobalAudioStateManager()
         }
     }
 }

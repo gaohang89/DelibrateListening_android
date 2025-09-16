@@ -51,7 +51,8 @@ class AudioPlayerViewModel @Inject constructor(
     private val audioRepository: AudioRepository,
     private val configurationRepository: ConfigurationRepository,
     private val permissionHandler: PermissionHandler,
-    private val textToSpeechUseCase: TextToSpeechUseCase
+    private val textToSpeechUseCase: TextToSpeechUseCase,
+    private val globalAudioStateManager: com.example.myapplication.domain.manager.GlobalAudioStateManager
 ) : ViewModel() {
     
     private val _uiState = MutableStateFlow(AudioPlayerUiState())
@@ -61,6 +62,7 @@ class AudioPlayerViewModel @Inject constructor(
         observePlaybackState()
         loadAvailableAudioFiles()
         initializeDefaultPlaybackSpeed()
+        observeGlobalAudioState()
     }
     
     private fun initializeDefaultPlaybackSpeed() {
@@ -115,7 +117,11 @@ class AudioPlayerViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val isCurrentlyPlaying = _uiState.value.playbackState.isPlaying
-                playPauseAudioUseCase(isCurrentlyPlaying)
+                if (isCurrentlyPlaying) {
+                    pause()
+                } else {
+                    play()
+                }
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     error = "Playback error: ${e.message}"
@@ -127,18 +133,26 @@ class AudioPlayerViewModel @Inject constructor(
     fun play() {
         viewModelScope.launch {
             try {
+                // Stop any ongoing TTS playback before starting main audio
+                textToSpeechUseCase.stop()
+                
+                // Notify global state manager that main activity audio is playing
+                globalAudioStateManager.setMainActivityAudioPlaying(true)
                 audioPlayerRepository.play()
             } catch (e: Exception) {
+                globalAudioStateManager.setMainActivityAudioPlaying(false)
                 _uiState.value = _uiState.value.copy(
                     error = "Play error: ${e.message}"
                 )
             }
         }
     }
-    
+
     fun pause() {
         viewModelScope.launch {
             try {
+                // Notify global state manager that main activity audio is paused
+                globalAudioStateManager.setMainActivityAudioPlaying(false)
                 audioPlayerRepository.pause()
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
@@ -450,97 +464,40 @@ class AudioPlayerViewModel @Inject constructor(
         }
     }
     
-    /**
-     * Test the device's built-in text-to-speech engine by speaking "hello"
-     */
-    fun onTestTTS() {
-        Log.d("AudioPlayerViewModel", "🔘 onTestTTS() called - Button clicked!")
-        
-        // First, run comprehensive engine detection for debugging
-        try {
-            val androidTTSEngine = textToSpeechUseCase.getAndroidTTSEngine()
-            androidTTSEngine?.debugEngineDetection()
-        } catch (e: Exception) {
-            Log.e("AudioPlayerViewModel", "Error running debug engine detection: ${e.message}")
-        }
-        
-        viewModelScope.launch {
-            try {
-                Log.d("AudioPlayerViewModel", "🚀 Starting TTS test with text: 'hello'")
-                Log.d("AudioPlayerViewModel", "📋 TTS Parameters: useLocalFirst=true, saveToFile=false")
-                
-                // Update UI to show we're starting
-                _uiState.value = _uiState.value.copy(
-                    aiProcessingStatus = "🔄 Initializing TTS test...",
-                    error = null
-                )
-                Log.d("AudioPlayerViewModel", "✅ UI updated with initialization status")
-                
-                textToSpeechUseCase.speak(
-                    text = "hello",
-                    useLocalFirst = true,
-                    saveToFile = false
-                ).collect { result ->
-                    Log.d("AudioPlayerViewModel", "📨 Received TTS result: ${result::class.simpleName}")
-                    
-                    when (result) {
-                        is TextToSpeechResult.Started -> {
-                            Log.d("AudioPlayerViewModel", "🔊 TTS Started")
-                            _uiState.value = _uiState.value.copy(
-                                aiProcessingStatus = "🔊 Starting TTS..."
-                            )
-                        }
-                        is TextToSpeechResult.Speaking -> {
-                            Log.d("AudioPlayerViewModel", "🗣️ TTS Speaking")
-                            _uiState.value = _uiState.value.copy(
-                                aiProcessingStatus = "🗣️ Speaking: hello"
-                            )
-                        }
-                        is TextToSpeechResult.Completed -> {
-                            Log.d("AudioPlayerViewModel", "✅ TTS Completed successfully")
-                            _uiState.value = _uiState.value.copy(
-                                aiProcessingStatus = null,
-                                showSuccessMessage = true,
-                                successMessage = "✅ TTS test completed successfully!"
-                            )
-                        }
-                        is TextToSpeechResult.Error -> {
-                            Log.e("AudioPlayerViewModel", "❌ TTS Error: ${result.message}")
-                            _uiState.value = _uiState.value.copy(
-                                aiProcessingStatus = null,
-                                error = "❌ TTS test failed: ${result.message}"
-                            )
-                        }
-                        is TextToSpeechResult.Processing -> {
-                            Log.d("AudioPlayerViewModel", "⚙️ TTS Processing")
-                            _uiState.value = _uiState.value.copy(
-                                aiProcessingStatus = "⚙️ Processing TTS..."
-                            )
-                        }
-                        else -> {
-                            Log.w("AudioPlayerViewModel", "⚠️ Unknown TTS result type: ${result::class.simpleName}")
-                        }
-                    }
-                }
-                
-                Log.d("AudioPlayerViewModel", "🏁 TTS flow collection completed")
-                
-            } catch (e: Exception) {
-                Log.e("AudioPlayerViewModel", "💥 Exception in onTestTTS: ${e.message}", e)
-                Log.e("AudioPlayerViewModel", "📍 Exception stack trace: ", e)
-                
-                _uiState.value = _uiState.value.copy(
-                    aiProcessingStatus = null,
-                    error = "❌ TTS test error: ${e.message}"
-                )
-            }
-        }
-        
-        Log.d("AudioPlayerViewModel", "🔚 onTestTTS() method completed")
-    }
+
     
     fun refreshAudioFiles() {
         loadAvailableAudioFiles()
+    }
+    
+    private fun observeGlobalAudioState() {
+        viewModelScope.launch {
+            globalAudioStateManager.globalAudioState.collect { globalState ->
+                // If AI Learning Notes audio starts playing, pause main activity audio
+                if ((globalState.isAILearningNotesAudioPlaying || globalState.isAILearningNotesReplayPlaying) 
+                    && _uiState.value.playbackState.isPlaying) {
+                    try {
+                        audioPlayerRepository.pause()
+                    } catch (e: Exception) {
+                        _uiState.value = _uiState.value.copy(
+                            error = "Failed to pause main activity audio: ${e.message}"
+                        )
+                    }
+                }
+                
+                // If TTS starts playing, pause main activity audio
+                if (globalState.isTTSPlaying && _uiState.value.playbackState.isPlaying) {
+                    try {
+                        audioPlayerRepository.pause()
+                        Log.d("AudioPlayerViewModel", "Paused main audio due to TTS playback from source: ${globalState.ttsSource}")
+                    } catch (e: Exception) {
+                        _uiState.value = _uiState.value.copy(
+                            error = "Failed to pause main activity audio for TTS: ${e.message}"
+                        )
+                    }
+                }
+            }
+        }
     }
     
     override fun onCleared() {

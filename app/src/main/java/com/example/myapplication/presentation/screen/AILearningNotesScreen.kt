@@ -18,6 +18,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.myapplication.domain.model.AILearningNote
 import com.example.myapplication.presentation.viewmodel.AILearningNotesViewModel
+import com.example.myapplication.presentation.viewmodel.AILearningNotesUiState
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,7 +109,8 @@ fun AILearningNotesScreen(
                         onToggleFavorite = viewModel::toggleNoteFavorite,
                         onDeleteNote = viewModel::deleteNote,
                         onPlayAudio = viewModel::playNoteAudio,
-                        onReplayFromTimestamp = viewModel::replayFromTimestamp
+                        onReplayFromTimestamp = viewModel::replayFromTimestamp,
+                        uiState = uiState
                     )
                 }
             }
@@ -126,7 +128,8 @@ fun AILearningNotesScreen(
                 viewModel.clearSelectedNote()
             },
             onPlayAudio = { viewModel.playNoteAudio(note.id) },
-            onReplayFromTimestamp = { viewModel.replayFromTimestamp(note.id) }
+            onReplayFromTimestamp = { viewModel.replayFromTimestamp(note.id) },
+            uiState = uiState
         )
     }
 }
@@ -229,7 +232,8 @@ private fun NotesListSection(
     onToggleFavorite: (String) -> Unit,
     onDeleteNote: (String) -> Unit,
     onPlayAudio: (String) -> Unit,
-    onReplayFromTimestamp: (String) -> Unit
+    onReplayFromTimestamp: (String) -> Unit,
+    uiState: AILearningNotesUiState
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -243,7 +247,8 @@ private fun NotesListSection(
                 onToggleFavorite = { onToggleFavorite(note.id) },
                 onDelete = { onDeleteNote(note.id) },
                 onPlayAudio = { onPlayAudio(note.id) },
-                onReplayFromTimestamp = { onReplayFromTimestamp(note.id) }
+                onReplayFromTimestamp = { onReplayFromTimestamp(note.id) },
+                uiState = uiState
             )
         }
     }
@@ -256,7 +261,8 @@ private fun NoteCard(
     onToggleFavorite: () -> Unit,
     onDelete: () -> Unit,
     onPlayAudio: () -> Unit,
-    onReplayFromTimestamp: () -> Unit
+    onReplayFromTimestamp: () -> Unit,
+    uiState: AILearningNotesUiState
 ) {
     Card(
         modifier = Modifier
@@ -295,8 +301,16 @@ private fun NoteCard(
                     
                     IconButton(onClick = onPlayAudio) {
                         Icon(
-                            Icons.Default.PlayArrow,
-                            contentDescription = "Play audio response"
+                            imageVector = if (uiState.isPlayingAudio && uiState.playingNoteId == note.id) {
+                                Icons.Default.Pause
+                            } else {
+                                Icons.Default.PlayArrow
+                            },
+                            contentDescription = if (uiState.isPlayingAudio && uiState.playingNoteId == note.id) {
+                                "Pause audio"
+                            } else {
+                                "Play audio response"
+                            }
                         )
                     }
                     
@@ -305,8 +319,16 @@ private fun NoteCard(
                         onClick = onReplayFromTimestamp
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Replay,
-                            contentDescription = "Replay from Timestamp",
+                            imageVector = if (uiState.isReplayingAudio && uiState.replayingNoteId == note.id) {
+                                Icons.Default.Pause
+                            } else {
+                                Icons.Default.Replay
+                            },
+                            contentDescription = if (uiState.isReplayingAudio && uiState.replayingNoteId == note.id) {
+                                "Pause replay"
+                            } else {
+                                "Replay from Timestamp"
+                            },
                             tint = MaterialTheme.colorScheme.secondary
                         )
                     }
@@ -521,7 +543,8 @@ private fun NoteDetailDialog(
     onToggleFavorite: () -> Unit,
     onDelete: () -> Unit,
     onPlayAudio: () -> Unit,
-    onReplayFromTimestamp: () -> Unit
+    onReplayFromTimestamp: () -> Unit,
+    uiState: AILearningNotesUiState
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -648,24 +671,52 @@ private fun NoteDetailDialog(
             Row {
                 TextButton(onClick = onPlayAudio) {
                     Icon(
-                        Icons.Default.PlayArrow,
-                        contentDescription = null,
+                        imageVector = if (uiState.isPlayingAudio && uiState.playingNoteId == note.id) {
+                            Icons.Default.Pause
+                        } else {
+                            Icons.Default.PlayArrow
+                        },
+                        contentDescription = if (uiState.isPlayingAudio && uiState.playingNoteId == note.id) {
+                            "Pause audio"
+                        } else {
+                            "Play audio"
+                        },
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Play Audio")
+                    Text(
+                        if (uiState.isPlayingAudio && uiState.playingNoteId == note.id) {
+                            "Pause"
+                        } else {
+                            "Play Audio"
+                        }
+                    )
                 }
                 
                 Spacer(modifier = Modifier.width(8.dp))
                 
                 TextButton(onClick = onReplayFromTimestamp) {
                     Icon(
-                        Icons.Default.Replay,
-                        contentDescription = null,
+                        imageVector = if (uiState.isReplayingAudio && uiState.replayingNoteId == note.id) {
+                            Icons.Default.Pause
+                        } else {
+                            Icons.Default.Replay
+                        },
+                        contentDescription = if (uiState.isReplayingAudio && uiState.replayingNoteId == note.id) {
+                            "Pause replay"
+                        } else {
+                            "Replay from timestamp"
+                        },
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Replay")
+                    Text(
+                        if (uiState.isReplayingAudio && uiState.replayingNoteId == note.id) {
+                            "Pause"
+                        } else {
+                            "Replay"
+                        }
+                    )
                 }
                 
                 Spacer(modifier = Modifier.width(8.dp))

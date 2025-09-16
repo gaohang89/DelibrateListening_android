@@ -23,14 +23,17 @@ data class AILearningNotesUiState(
     val showFavoritesOnly: Boolean = false,
     val selectedNote: AILearningNote? = null,
     val isPlayingAudio: Boolean = false,
-    val playingNoteId: String? = null
+    val playingNoteId: String? = null,
+    val isReplayingAudio: Boolean = false,
+    val replayingNoteId: String? = null
 )
 
 @HiltViewModel
 class AILearningNotesViewModel @Inject constructor(
-    private val notesRepository: AILearningNotesRepository,
+    private val aiLearningNotesRepository: AILearningNotesRepository,
     private val textToSpeechUseCase: TextToSpeechUseCase,
-    private val audioPlayerRepository: AudioPlayerRepository
+    private val audioPlayerRepository: AudioPlayerRepository,
+    private val globalAudioStateManager: com.example.myapplication.domain.manager.GlobalAudioStateManager
 ) : ViewModel() {
     
     private val _uiState = MutableStateFlow(AILearningNotesUiState())
@@ -38,6 +41,7 @@ class AILearningNotesViewModel @Inject constructor(
     
     init {
         loadNotes()
+        observeGlobalAudioState()
     }
     
     fun loadNotes() {
@@ -45,17 +49,17 @@ class AILearningNotesViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, error = null) }
             
             try {
-                notesRepository.getAllNotes()
+                aiLearningNotesRepository.getAllNotes()
                     .catch { exception ->
-                        _uiState.update { 
-                            it.copy(
+                        _uiState.update { currentState ->
+                            currentState.copy(
                                 isLoading = false, 
                                 error = "Failed to load notes: ${exception.message}"
                             ) 
                         }
                     }
                     .collect { notes ->
-                        val availableTags = notes.flatMap { it.tags }.distinct().sorted()
+                        val availableTags = notes.flatMap { note -> note.tags }.distinct().sorted()
                         
                         _uiState.update { currentState ->
                             val filteredNotes = filterNotes(
@@ -169,7 +173,7 @@ class AILearningNotesViewModel @Inject constructor(
                 val currentNote = _uiState.value.notes.find { it.id == noteId }
                 if (currentNote != null) {
                     val updatedNote = currentNote.copy(isFavorite = !currentNote.isFavorite)
-                    notesRepository.updateNote(updatedNote)
+                    aiLearningNotesRepository.updateNote(updatedNote)
                     
                     // Update selected note if it's the same one
                     if (_uiState.value.selectedNote?.id == noteId) {
@@ -187,7 +191,7 @@ class AILearningNotesViewModel @Inject constructor(
     fun deleteNote(noteId: String) {
         viewModelScope.launch {
             try {
-                notesRepository.deleteNote(noteId)
+                aiLearningNotesRepository.deleteNote(noteId)
                 
                 // Clear selected note if it's the one being deleted
                 if (_uiState.value.selectedNote?.id == noteId) {
@@ -204,12 +208,37 @@ class AILearningNotesViewModel @Inject constructor(
     fun playNoteAudio(noteId: String) {
         viewModelScope.launch {
             try {
-                val note = _uiState.value.notes.find { it.id == noteId }
+                val currentState = _uiState.value
+                val note = currentState.notes.find { it.id == noteId }
                 if (note != null) {
+                    // Check if this note is already playing - if so, pause it
+                    if (currentState.isPlayingAudio && currentState.playingNoteId == noteId) {
+                        // Pause TTS
+                        textToSpeechUseCase.stop()
+                        _uiState.update { 
+                            it.copy(
+                                isPlayingAudio = false, 
+                                playingNoteId = null
+                            ) 
+                        }
+                        return@launch
+                    }
+                    
+                    // Stop any currently playing audio (TTS or replay)
+                    if (currentState.isPlayingAudio || currentState.isReplayingAudio) {
+                        textToSpeechUseCase.stop()
+                        audioPlayerRepository.pause()
+                    }
+                    
+                    // Notify global state manager that AI Learning Notes audio is playing
+                    globalAudioStateManager.setAILearningNotesAudioPlaying(true, noteId)
+                    
                     _uiState.update { 
                         it.copy(
                             isPlayingAudio = true, 
-                            playingNoteId = noteId
+                            playingNoteId = noteId,
+                            isReplayingAudio = false,
+                            replayingNoteId = null
                         ) 
                     }
                     
@@ -219,7 +248,7 @@ class AILearningNotesViewModel @Inject constructor(
                     } else {
                         note.translationResponse
                     }
-                    textToSpeechUseCase.speak(ttsContent)
+                    textToSpeechUseCase.speak(ttsContent, source = "AILearningNotes")
                         .catch { exception ->
                             _uiState.update { 
                                 it.copy(
@@ -257,8 +286,40 @@ class AILearningNotesViewModel @Inject constructor(
     fun replayFromTimestamp(noteId: String) {
         viewModelScope.launch {
             try {
-                val note = _uiState.value.notes.find { it.id == noteId }
+                val currentState = _uiState.value
+                val note = currentState.notes.find { it.id == noteId }
                 if (note != null) {
+                    // Check if this note is already replaying - if so, pause it
+                    if (currentState.isReplayingAudio && currentState.replayingNoteId == noteId) {
+                        // Pause audio player
+                        audioPlayerRepository.pause()
+                        _uiState.update { 
+                            it.copy(
+                                isReplayingAudio = false, 
+                                replayingNoteId = null
+                            ) 
+                        }
+                        return@launch
+                    }
+                    
+                    // Stop any currently playing audio (TTS or replay)
+                    if (currentState.isPlayingAudio || currentState.isReplayingAudio) {
+                        textToSpeechUseCase.stop()
+                        audioPlayerRepository.pause()
+                    }
+                    
+                    // Notify global state manager that AI Learning Notes replay is playing
+                    globalAudioStateManager.setAILearningNotesReplayPlaying(true, noteId)
+                    
+                    _uiState.update { 
+                        it.copy(
+                            isReplayingAudio = true, 
+                            replayingNoteId = noteId,
+                            isPlayingAudio = false,
+                            playingNoteId = null
+                        ) 
+                    }
+                    
                     // Seek to the timestamp in the audio player
                     val seekResult = audioPlayerRepository.seekTo(note.audioTimestamp)
                     if (seekResult.isSuccess) {
@@ -266,7 +327,11 @@ class AILearningNotesViewModel @Inject constructor(
                         audioPlayerRepository.play()
                     } else {
                         _uiState.update { 
-                            it.copy(error = "Failed to seek to timestamp: ${seekResult.exceptionOrNull()?.message}")
+                            it.copy(
+                                isReplayingAudio = false,
+                                replayingNoteId = null,
+                                error = "Failed to seek to timestamp: ${seekResult.exceptionOrNull()?.message}"
+                            )
                         }
                     }
                 } else {
@@ -276,7 +341,11 @@ class AILearningNotesViewModel @Inject constructor(
                 }
             } catch (exception: Exception) {
                 _uiState.update { 
-                    it.copy(error = "Failed to replay from timestamp: ${exception.message}")
+                    it.copy(
+                        isReplayingAudio = false,
+                        replayingNoteId = null,
+                        error = "Failed to replay from timestamp: ${exception.message}"
+                    )
                 }
             }
         }
@@ -315,6 +384,33 @@ class AILearningNotesViewModel @Inject constructor(
                 true
             }
             .sortedByDescending { it.createdAt } // Sort by newest first
+    }
+    
+    private fun observeGlobalAudioState() {
+        viewModelScope.launch {
+            globalAudioStateManager.globalAudioState.collect { state ->
+                // If main activity audio starts playing, stop AI Learning Notes audio/replay
+                if (state.isMainActivityAudioPlaying) {
+                    val currentState = _uiState.value
+                    if (currentState.isPlayingAudio || currentState.isReplayingAudio) {
+                        try {
+                            textToSpeechUseCase.stop()
+                            audioPlayerRepository.pause()
+                            _uiState.update { 
+                                it.copy(
+                                    isPlayingAudio = false,
+                                    playingNoteId = null,
+                                    isReplayingAudio = false,
+                                    replayingNoteId = null
+                                ) 
+                            }
+                        } catch (e: Exception) {
+                            // Handle error silently
+                        }
+                    }
+                }
+            }
+        }
     }
     
     override fun onCleared() {

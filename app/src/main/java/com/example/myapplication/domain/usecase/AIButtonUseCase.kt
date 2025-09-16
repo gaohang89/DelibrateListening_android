@@ -11,8 +11,8 @@ import com.example.myapplication.domain.service.AIService
 import com.example.myapplication.domain.service.AIServiceResult
 import com.example.myapplication.domain.service.SpeechRecognitionResult
 import com.example.myapplication.domain.service.SpeechToTextService
+import com.example.myapplication.domain.usecase.TextToSpeechUseCase
 import com.example.myapplication.domain.service.TextToSpeechResult
-import com.example.myapplication.domain.service.TextToSpeechService
 import com.example.myapplication.data.service.AudioCaptureService
 import com.example.myapplication.domain.constants.AppConstants
 import androidx.media3.exoplayer.ExoPlayer
@@ -54,7 +54,7 @@ sealed class AILearningWorkflowResult {
 class AIButtonUseCase @Inject constructor(
     private val speechToTextService: SpeechToTextService,
     private val aiService: AIService,
-    private val textToSpeechService: TextToSpeechService,
+    private val textToSpeechUseCase: TextToSpeechUseCase,
     private val notesRepository: AILearningNotesRepository,
     private val audioCaptureService: AudioCaptureService,
     private val audioPlayerRepository: AudioPlayerRepository
@@ -318,7 +318,7 @@ class AIButtonUseCase @Inject constructor(
         
         var speechFile: File? = null
         var ttsCompleted = false
-         textToSpeechService.synthesizeSpeech(ttsContent, useLocalFirst = true, saveToFile = true)
+         textToSpeechUseCase.speak(ttsContent, useLocalFirst = true, saveToFile = true, source = "AIButton")
              .catch { throwable ->
                  // TTS failure is not critical, continue with saving the note
                  ttsCompleted = true
@@ -389,7 +389,7 @@ class AIButtonUseCase @Inject constructor(
         
         // Use the TTS service to speak the AI response directly (no file needed)
         // This runs asynchronously and doesn't block workflow completion
-        textToSpeechService.speak(aiResponse!!)
+        textToSpeechUseCase.speak(aiResponse!!, source = "AIButton")
             .catch { exception ->
                 // Playback failure is not critical, note is already saved
                 // Resume main audio if it was playing before
@@ -516,7 +516,7 @@ class AIButtonUseCase @Inject constructor(
         // Determine what content to synthesize for TTS
         val ttsContent = aiResponse
         
-        textToSpeechService.synthesizeSpeech(ttsContent, config.useLocalSpeechRecognition, saveToFile = true)
+        textToSpeechUseCase.speak(ttsContent, useLocalFirst = config.useLocalSpeechRecognition, saveToFile = true, source = "AIButton")
             .catch { throwable ->
                 // TTS failure is not critical, we can still save the note without audio
                 emit(AILearningResult.Processing(AIProcessingStatus.GENERATING_AUDIO, AppConstants.AI.PROGRESS_TTS_MID))
@@ -579,7 +579,7 @@ class AIButtonUseCase @Inject constructor(
             } else {
                 note.translationResponse
             }
-            textToSpeechService.speak(ttsContent)
+            textToSpeechUseCase.speak(ttsContent, source = "AIButton")
         } else {
             // Generate and play audio on-the-fly with combined translation and explanation
             val ttsContent = if (note.explanationResponse != null) {
@@ -587,7 +587,7 @@ class AIButtonUseCase @Inject constructor(
             } else {
                 note.translationResponse
             }
-            textToSpeechService.synthesizeSpeech(ttsContent, useLocalFirst = true, saveToFile = false)
+            textToSpeechUseCase.speak(ttsContent, useLocalFirst = true, source = "AIButton")
         }
     }
     
@@ -604,7 +604,7 @@ class AIButtonUseCase @Inject constructor(
             !aiService.isLocalAIAvailable() && !aiService.isCloudAIAvailable() -> {
                 false to "No AI service available"
             }
-            !textToSpeechService.isLocalTTSAvailable() && !textToSpeechService.isCloudTTSAvailable() -> {
+            !textToSpeechUseCase.isLocalTTSAvailable() && !textToSpeechUseCase.isCloudTTSAvailable() -> {
                 false to "No text-to-speech service available"
             }
             else -> true to null

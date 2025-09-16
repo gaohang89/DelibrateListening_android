@@ -2,8 +2,11 @@ package com.example.myapplication.domain.usecase
 
 import com.example.myapplication.domain.service.TextToSpeechResult
 import com.example.myapplication.domain.service.TextToSpeechService
+import com.example.myapplication.domain.manager.GlobalAudioStateManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.onCompletion
 import android.util.Log
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -14,7 +17,8 @@ import javax.inject.Singleton
  */
 @Singleton
 class TextToSpeechUseCase @Inject constructor(
-    private val textToSpeechService: TextToSpeechService
+    private val textToSpeechService: TextToSpeechService,
+    private val globalAudioStateManager: GlobalAudioStateManager
 ) {
     
     /**
@@ -23,24 +27,35 @@ class TextToSpeechUseCase @Inject constructor(
      * @param text The text to convert to speech
      * @param useLocalFirst Whether to try local TTS first
      * @param saveToFile Whether to save the audio to a file
+     * @param source The source identifier for this TTS request
      * @return Flow of TTS results
      */
     suspend fun speak(
         text: String,
         useLocalFirst: Boolean = true,
-        saveToFile: Boolean = false
+        saveToFile: Boolean = false,
+        source: String = "unknown"
     ): Flow<TextToSpeechResult> {
-        Log.d("TextToSpeechUseCase", "🎯 speak() called with text: '$text', useLocalFirst: $useLocalFirst, saveToFile: $saveToFile")
+        Log.d("TextToSpeechUseCase", "🎯 speak() called with text: '$text', useLocalFirst: $useLocalFirst, saveToFile: $saveToFile, source: $source")
         
         return try {
             Log.d("TextToSpeechUseCase", "📞 Calling textToSpeechService.synthesizeSpeech()")
             
             textToSpeechService.synthesizeSpeech(text, useLocalFirst, saveToFile)
+                .onStart {
+                    Log.d("TextToSpeechUseCase", "🚀 TTS Flow started, notifying GlobalAudioStateManager")
+                    globalAudioStateManager.setTTSPlaying(true, source)
+                }
+                .onCompletion { cause ->
+                    Log.d("TextToSpeechUseCase", "🏁 TTS Flow completed (cause: $cause), notifying GlobalAudioStateManager")
+                    globalAudioStateManager.setTTSPlaying(false)
+                }
                 .onEach { result ->
                     Log.d("TextToSpeechUseCase", "🔄 Flow emitted: ${result::class.simpleName}")
                     when (result) {
                         is TextToSpeechResult.Error -> {
                             Log.e("TextToSpeechUseCase", "❌ TTS Error in flow: ${result.message}")
+                            globalAudioStateManager.setTTSPlaying(false)
                         }
                         is TextToSpeechResult.Started -> {
                             Log.d("TextToSpeechUseCase", "🚀 TTS Started in flow")
@@ -50,6 +65,7 @@ class TextToSpeechUseCase @Inject constructor(
                         }
                         is TextToSpeechResult.Completed -> {
                             Log.d("TextToSpeechUseCase", "✅ TTS Completed in flow")
+                            globalAudioStateManager.setTTSPlaying(false)
                         }
                         is TextToSpeechResult.Processing -> {
                             Log.d("TextToSpeechUseCase", "⚙️ TTS Processing in flow: ${result.progress}")
@@ -61,6 +77,7 @@ class TextToSpeechUseCase @Inject constructor(
                 }
         } catch (e: Exception) {
             Log.e("TextToSpeechUseCase", "💥 Exception in speak(): ${e.message}", e)
+            globalAudioStateManager.setTTSPlaying(false)
             throw e
         }
     }
@@ -79,6 +96,8 @@ class TextToSpeechUseCase @Inject constructor(
      * Stops any ongoing speech synthesis or playback.
      */
     suspend fun stop() {
+        Log.d("TextToSpeechUseCase", "🛑 stop() called, notifying GlobalAudioStateManager")
+        globalAudioStateManager.setTTSPlaying(false)
         textToSpeechService.stop()
     }
     

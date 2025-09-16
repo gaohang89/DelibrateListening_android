@@ -12,8 +12,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Note
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
@@ -41,8 +39,6 @@ import com.example.myapplication.domain.constants.AppConstants
 fun AudioPlayerScreen(
     onNavigateToSettings: () -> Unit = {},
     onNavigateToNotes: () -> Unit = {},
-    onNavigateToTTSDebug: () -> Unit = {},
-    onNavigateToTTSDiagnostic: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: AudioPlayerViewModel = hiltViewModel()
 ) {
@@ -111,18 +107,7 @@ fun AudioPlayerScreen(
                             contentDescription = "AI Learning Notes"
                         )
                     }
-                    IconButton(onClick = onNavigateToTTSDebug) {
-                        Icon(
-                            imageVector = Icons.Default.BugReport,
-                            contentDescription = "TTS Debug"
-                        )
-                    }
-                    IconButton(onClick = onNavigateToTTSDiagnostic) {
-                        Icon(
-                            imageVector = Icons.Default.MedicalServices,
-                            contentDescription = "TTS Diagnostic"
-                        )
-                    }
+
                     IconButton(onClick = onNavigateToSettings) {
                         Icon(
                             imageVector = Icons.Default.Settings,
@@ -182,12 +167,6 @@ fun AudioPlayerScreen(
         )
         
         Spacer(modifier = Modifier.height(16.dp))
-        
-        // TTS Test button
-        TTSTestButton(
-            onTestTTS = viewModel::onTestTTS,
-            modifier = Modifier.fillMaxWidth()
-        )
         
         // AI Processing Status
         uiState.aiProcessingStatus?.let { status ->
@@ -503,30 +482,5 @@ private fun formatFileSize(bytes: Long): String {
         mb >= 1.0 -> String.format("%.1f MB", mb)
         kb >= 1.0 -> String.format("%.1f KB", kb)
         else -> "$bytes B"
-    }
-}
-
-@Composable
-fun TTSTestButton(
-    onTestTTS: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    OutlinedButton(
-        onClick = onTestTTS,
-        modifier = modifier,
-        colors = ButtonDefaults.outlinedButtonColors(
-            contentColor = MaterialTheme.colorScheme.primary
-        )
-    ) {
-        Icon(
-            imageVector = Icons.Default.VolumeUp,
-            contentDescription = "Test TTS",
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = "Test TTS",
-            style = MaterialTheme.typography.bodyMedium
-        )
     }
 }

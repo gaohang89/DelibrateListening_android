@@ -30,12 +30,6 @@ fun AppNavigation(
                 onNavigateToNotes = {
                     navController.navigate(Screen.AILearningNotes.route)
                 },
-                onNavigateToTTSDebug = {
-                    navController.navigate(Screen.TTSDebug.route)
-                },
-                onNavigateToTTSDiagnostic = {
-                    navController.navigate(Screen.TTSDiagnostic.route)
-                },
                 modifier = modifier
             )
         }
