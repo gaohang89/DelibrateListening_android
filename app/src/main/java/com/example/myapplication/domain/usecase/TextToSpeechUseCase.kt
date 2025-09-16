@@ -63,6 +63,10 @@ class TextToSpeechUseCase @Inject constructor(
                         is TextToSpeechResult.Speaking -> {
                             Log.d("TextToSpeechUseCase", "🗣️ TTS Speaking in flow")
                         }
+                        is TextToSpeechResult.Success -> {
+                            Log.d("TextToSpeechUseCase", "✅ TTS Success in flow")
+                            globalAudioStateManager.setTTSPlaying(false)
+                        }
                         is TextToSpeechResult.Completed -> {
                             Log.d("TextToSpeechUseCase", "✅ TTS Completed in flow")
                             globalAudioStateManager.setTTSPlaying(false)

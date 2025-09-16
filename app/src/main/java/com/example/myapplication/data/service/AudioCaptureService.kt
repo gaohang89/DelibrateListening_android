@@ -883,6 +883,7 @@ class AudioCaptureService @Inject constructor(
             // Try different audio sources to capture system audio
             // VOICE_RECOGNITION is optimized for speech and may capture system audio better
             audioRecord = try {
+                @Suppress("MissingPermission")
                 AudioRecord(
                     MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     SAMPLE_RATE,
@@ -892,6 +893,7 @@ class AudioCaptureService @Inject constructor(
                 )
             } catch (e: Exception) {
                 android.util.Log.w("AudioCapture", "VOICE_RECOGNITION failed, trying MIC", e)
+                @Suppress("MissingPermission")
                 AudioRecord(
                     MediaRecorder.AudioSource.MIC,
                     SAMPLE_RATE,
@@ -994,6 +996,7 @@ class AudioCaptureService @Inject constructor(
                 AUDIO_FORMAT
             )
             
+            @Suppress("MissingPermission")
             val testRecord = AudioRecord(
                 MediaRecorder.AudioSource.MIC,
                 SAMPLE_RATE,

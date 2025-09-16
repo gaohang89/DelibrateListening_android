@@ -269,7 +269,8 @@ class AudioPlayerViewModel @Inject constructor(
                     android.util.Log.d("AI_DEBUG", "Received workflow result: $result")
                     when (result) {
                         is AILearningWorkflowResult.Success -> {
-                            android.util.Log.d("AI_DEBUG", "Workflow completed successfully")
+                            // Note saved successfully - show completion message immediately
+                            android.util.Log.d("AI_DEBUG", "Note saved successfully, showing completion message")
                             _uiState.value = _uiState.value.copy(
                                 isAIProcessing = false,
                                 aiResult = null,
@@ -277,6 +278,11 @@ class AudioPlayerViewModel @Inject constructor(
                                 showSuccessMessage = true,
                                 successMessage = "✅ AI Learning Note created successfully!"
                             )
+                        }
+                        is AILearningWorkflowResult.WorkflowCompleted -> {
+                            // Workflow fully completed including TTS - just log completion
+                            android.util.Log.d("AI_DEBUG", "Workflow completed successfully")
+                            // UI already updated on Success, no need to update again
                         }
                         is AILearningWorkflowResult.Error -> {
                             android.util.Log.e("AI_DEBUG", "Workflow error: ${result.message}", result.exception)
@@ -342,6 +348,15 @@ class AudioPlayerViewModel @Inject constructor(
                         is AILearningWorkflowResult.SavingNote -> {
                             _uiState.value = _uiState.value.copy(
                                 aiProcessingStatus = "💾 Saving learning note..."
+                            )
+                        }
+                        is AILearningWorkflowResult.WorkflowCompleted -> {
+                            android.util.Log.d("AI_DEBUG", "Workflow completed, resetting UI state")
+                            _uiState.value = _uiState.value.copy(
+                                isAIProcessing = false,
+                                aiProcessingStatus = null,
+                                showSuccessMessage = true,
+                                successMessage = "✅ AI learning workflow completed successfully!"
                             )
                         }
                     }

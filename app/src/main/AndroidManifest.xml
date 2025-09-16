@@ -12,9 +12,6 @@
     <!-- Permission for speech recognition -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     
-    <!-- Permission for capturing audio output (Android 10+) -->
-    <uses-permission android:name="android.permission.CAPTURE_AUDIO_OUTPUT" />
-    
     <!-- Permission for internet access (AI API calls) -->
     <uses-permission android:name="android.permission.INTERNET" />
     

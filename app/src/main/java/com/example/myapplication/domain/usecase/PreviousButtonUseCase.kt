@@ -43,8 +43,9 @@ class PreviousButtonUseCase @Inject constructor(
             // Start a coroutine to monitor playback and restore original speed
             slowPlaybackJob = CoroutineScope(Dispatchers.Main).launch {
                 try {
-                    // Calculate how long to play at the configured speed
-                    // At slower speed, the rewound segment takes longer to play
+                    // Calculate real-time duration needed to play the rewound segment at slower speed
+                    // Formula: (audio_duration_ms / playback_speed) = real_time_duration_ms
+                    // Example: 10 seconds at 0.5x speed = 10000ms / 0.5 = 20000ms real time
                     val slowPlaybackDuration = (actualRewindAmount / rewindSpeed).toLong()
                     
                     // Wait for the rewound segment to finish playing at rewind speed

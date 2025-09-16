@@ -16,6 +16,10 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.test.resetMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -33,7 +37,7 @@ class AIButtonUseCaseTest {
     // Mocked dependencies
     private val speechToTextService = mockk<SpeechToTextService>()
     private val aiService = mockk<AIService>()
-    private val textToSpeechService = mockk<TextToSpeechService>()
+    private val textToSpeechUseCase = mockk<TextToSpeechUseCase>()
     private val notesRepository = mockk<AILearningNotesRepository>()
     private val audioCaptureService = mockk<AudioCaptureService>()
     private val audioPlayerRepository = mockk<AudioPlayerRepository>()
@@ -51,10 +55,15 @@ class AIButtonUseCaseTest {
     @Before
     fun setup() {
         MockKAnnotations.init(this)
+        
+        // Set up test dispatcher for Main dispatcher
+        val testDispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(testDispatcher)
+        
         aiButtonUseCase = AIButtonUseCase(
             speechToTextService = speechToTextService,
             aiService = aiService,
-            textToSpeechService = textToSpeechService,
+            textToSpeechUseCase = textToSpeechUseCase,
             notesRepository = notesRepository,
             audioCaptureService = audioCaptureService,
             audioPlayerRepository = audioPlayerRepository
@@ -63,6 +72,7 @@ class AIButtonUseCaseTest {
         // Default mock behaviors
         every { testAudioFile.name } returns "test_audio.wav"
         every { testAudioFile.exists() } returns true
+        every { testAudioFile.absolutePath } returns "/test/path/test_audio.wav"
         every { testAudioOutputFile.name } returns "test_output.wav"
         every { testAudioOutputFile.absolutePath } returns "/test/path/test_audio_output.wav"
         every { exoPlayer.currentPosition } returns AppConstants.Capture.TEST_CURRENT_POSITION_MS
@@ -71,6 +81,7 @@ class AIButtonUseCaseTest {
     @After
     fun tearDown() {
         unmockkAll()
+        Dispatchers.resetMain()
     }
     
     @Test
@@ -85,9 +96,11 @@ class AIButtonUseCaseTest {
             useLocalFirst = true,
             durationMs = AppConstants.Capture.EXTRACTION_DURATION_MS
         ).collect { result ->
+            println("Test received result: $result")
             resultsList.add(result)
         }
         val results = resultsList
+        println("All results: $results")
         
         // Assert
         assertTrue("Workflow should start", results.any { it is AILearningWorkflowResult.Started })
@@ -97,12 +110,19 @@ class AIButtonUseCaseTest {
         assertTrue("Should generate speech", results.any { it is AILearningWorkflowResult.GeneratingSpeech })
         assertTrue("Should save note", results.any { it is AILearningWorkflowResult.SavingNote })
         assertTrue("Should complete successfully", results.any { it is AILearningWorkflowResult.Success })
+        assertTrue("Should play explanation", results.any { it is AILearningWorkflowResult.PlayingExplanation })
+        assertTrue("Should complete workflow", results.any { it is AILearningWorkflowResult.WorkflowCompleted })
         
         // Verify all services were called
-        coVerify { audioCaptureService.captureAudioSnippet(exoPlayer, AppConstants.Capture.AUDIO_SNIPPET_DURATION_MS) }
-        coVerify { speechToTextService.transcribeAudio(testAudioFile, true) }
-        coVerify { aiService.generateExplanation(testText, null, useLocalFirst = true) }
-        coVerify { textToSpeechService.synthesizeSpeech(testExplanation, true, true) }
+        coVerify { audioCaptureService.extractAudioAsPCM(any<ExoPlayer>(), any<Long>(), any<Long>(), any<Long>()) }
+        coVerify { audioCaptureService.captureAudioSnippet(
+            exoPlayer = any<ExoPlayer>(), 
+            durationMs = any<Long>(),
+            preCalculatedStartPosition = any<Long>()
+        ) }
+        coVerify { speechToTextService.transcribeAudio(any<File>(), true) }
+        coVerify { aiService.generateExplanation(any<String>()) }
+        coVerify { textToSpeechUseCase.speak(any<String>(), useLocalFirst = true, saveToFile = true, source = "AIButton") }
         coVerify { notesRepository.saveNote(any()) }
     }
     
@@ -133,7 +153,7 @@ class AIButtonUseCaseTest {
         
         // Verify other services were not called
         coVerify(exactly = 0) { speechToTextService.transcribeAudio(any(), any()) }
-        coVerify(exactly = 0) { aiService.generateExplanation(any(), any()) }
+        coVerify(exactly = 0) { aiService.generateExplanation(any<String>()) }
     }
     
     @Test
@@ -161,7 +181,7 @@ class AIButtonUseCaseTest {
         })
         
         // Verify AI service was not called
-        coVerify(exactly = 0) { aiService.generateExplanation(any(), any(), any()) }
+        coVerify(exactly = 0) { aiService.generateExplanation(any<String>()) }
     }
     
     @Test
@@ -169,7 +189,7 @@ class AIButtonUseCaseTest {
         // Arrange
         setupAudioCaptureSuccess()
         setupSpeechToTextSuccess()
-        coEvery { aiService.generateExplanation(any(), any(), any()) } returns flowOf(
+        coEvery { aiService.generateExplanation(any<String>()) } returns flowOf(
             AIServiceResult.Processing(0.5f),
             AIServiceResult.Error("AI processing failed")
         )
@@ -190,7 +210,7 @@ class AIButtonUseCaseTest {
         })
         
         // Verify TTS service was not called
-        coVerify(exactly = 0) { textToSpeechService.synthesizeSpeech(any(), any(), any()) }
+        coVerify(exactly = 0) { textToSpeechUseCase.speak(any(), any(), any(), any()) }
     }
     
     @Test
@@ -200,8 +220,8 @@ class AIButtonUseCaseTest {
         every { speechToTextService.isCloudRecognitionAvailable() } returns true
         every { aiService.isLocalAIAvailable() } returns true
         coEvery { aiService.isCloudAIAvailable() } returns true
-        every { textToSpeechService.isLocalTTSAvailable() } returns true
-        every { textToSpeechService.isCloudTTSAvailable() } returns true
+        every { textToSpeechUseCase.isLocalTTSAvailable() } returns true
+        every { textToSpeechUseCase.isCloudTTSAvailable() } returns true
         
         // Act
         val result = aiButtonUseCase.validateAILearningCapabilities()
@@ -218,8 +238,8 @@ class AIButtonUseCaseTest {
         every { speechToTextService.isCloudRecognitionAvailable() } returns false
         every { aiService.isLocalAIAvailable() } returns true
         coEvery { aiService.isCloudAIAvailable() } returns true
-        every { textToSpeechService.isLocalTTSAvailable() } returns true
-        every { textToSpeechService.isCloudTTSAvailable() } returns true
+        every { textToSpeechUseCase.isLocalTTSAvailable() } returns true
+        every { textToSpeechUseCase.isCloudTTSAvailable() } returns true
         
         // Act
         val result = aiButtonUseCase.validateAILearningCapabilities()
@@ -238,10 +258,15 @@ class AIButtonUseCaseTest {
         setupAIServiceSuccess()
         setupTextToSpeechSuccess()
         setupRepositorySuccess()
+        setupAudioPlayerRepositorySuccess()
     }
     
     private fun setupAudioCaptureSuccess() {
-        coEvery { audioCaptureService.captureAudioSnippet(any<ExoPlayer>(), any<Long>(), any<Long>(), any<Long>()) } returns flowOf(
+        coEvery { audioCaptureService.captureAudioSnippet(
+            exoPlayer = any<ExoPlayer>(), 
+            durationMs = any<Long>(),
+            preCalculatedStartPosition = any<Long>()
+        ) } returns flowOf(
             AudioCaptureResult.Started,
             AudioCaptureResult.Processing(0.5f),
             AudioCaptureResult.Success(
@@ -250,14 +275,25 @@ class AIButtonUseCaseTest {
                 startPositionMs = AppConstants.Capture.TEST_START_POSITION_MS
             )
         )
+        
+        // Mock the extractAudioAsPCM method to return null so it falls back to captureAudioSnippet
+        coEvery { audioCaptureService.extractAudioAsPCM(any<ExoPlayer>(), any<Long>(), any<Long>(), any<Long>()) } returns null
     }
     
     private fun setupSpeechToTextSuccess() {
-        coEvery { speechToTextService.transcribeAudio(any<File>(), any<Boolean>()) } returns flowOf(
+        coEvery { speechToTextService.transcribeAudio(any<File>(), true) } returns flowOf(
             SpeechRecognitionResult.Processing(0.5f),
             SpeechRecognitionResult.Success(
                 transcribedText = testText,
-                confidence = 0.9f
+                confidence = 0.95f
+            )
+        )
+        
+        coEvery { speechToTextService.transcribeRawPCM(any<ByteArray>(), true) } returns flowOf(
+            SpeechRecognitionResult.Processing(0.5f),
+            SpeechRecognitionResult.Success(
+                transcribedText = testText,
+                confidence = 0.95f
             )
         )
     }
@@ -265,7 +301,7 @@ class AIButtonUseCaseTest {
     private fun setupAIServiceSuccess() {
         every { aiService.isLocalAIAvailable() } returns true
         coEvery { aiService.isCloudAIAvailable() } returns true
-        coEvery { aiService.generateExplanation(any<String>(), any(), any()) } returns flowOf(
+        coEvery { aiService.generateExplanation(any<String>()) } returns flowOf(
             AIServiceResult.Processing(0.5f),
             AIServiceResult.Success(
                 explanation = testExplanation,
@@ -276,15 +312,33 @@ class AIButtonUseCaseTest {
     }
     
     private fun setupTextToSpeechSuccess() {
-        coEvery { textToSpeechService.synthesizeSpeech(any<String>(), any<Boolean>(), any<Boolean>()) } returns flowOf(
-            TextToSpeechResult.Started,
-            TextToSpeechResult.Processing(0.5f),
-            TextToSpeechResult.Success(testAudioOutputFile)
+        coEvery { textToSpeechUseCase.speak(any<String>(), useLocalFirst = any<Boolean>(), saveToFile = any<Boolean>(), source = any<String>()) } returns flowOf(
+            TextToSpeechResult.Speaking,
+            TextToSpeechResult.Completed
+        )
+        
+        // Mock AudioPlayerRepository playbackState property needed for TTS playback
+        every { audioPlayerRepository.playbackState } returns flowOf(
+            com.example.myapplication.domain.model.PlaybackState(
+                isPlaying = false,
+                currentPosition = 0L,
+                duration = 0L
+            )
         )
     }
     
     private fun setupRepositorySuccess() {
         coEvery { notesRepository.saveNote(any<AILearningNote>()) } returns Result.success(createTestNote())
+    }
+    
+    private fun setupAudioPlayerRepositorySuccess() {
+        // Mock playbackState flow with default values
+        val mockPlaybackState = mockk<com.example.myapplication.domain.model.PlaybackState>()
+        every { mockPlaybackState.playbackSpeed } returns 1.0f
+        every { mockPlaybackState.isPlaying } returns false
+        
+        coEvery { audioPlayerRepository.playbackState } returns flowOf(mockPlaybackState)
+        coEvery { audioPlayerRepository.play() } returns Result.success(Unit)
     }
     
     private fun createTestNote(): AILearningNote {

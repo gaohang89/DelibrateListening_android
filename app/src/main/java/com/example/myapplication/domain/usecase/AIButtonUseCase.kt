@@ -43,6 +43,7 @@ sealed class AILearningWorkflowResult {
     object PlayingExplanation : AILearningWorkflowResult()
     object SavingNote : AILearningWorkflowResult()
     data class Success(val note: AILearningNote) : AILearningWorkflowResult()
+    data class WorkflowCompleted(val note: AILearningNote) : AILearningWorkflowResult() // Emitted after TTS completion for UI notification
     data class Error(val message: String, val exception: Throwable? = null) : AILearningWorkflowResult()
 }
 
@@ -375,39 +376,49 @@ class AIButtonUseCase @Inject constructor(
         val maxWaitTime = 30000 // 30 seconds maximum wait
         var currentSpeed = audioPlayerRepository.playbackState.first().playbackSpeed
         
+        // Wait for speed to return to original (1.0f) indicating rewind completion
         while (currentSpeed != 1.0f && waitTime < maxWaitTime) {
-            kotlinx.coroutines.delay(200) // Check every 200ms
-            waitTime += 200
+            kotlinx.coroutines.delay(100) // Check every 100ms for more responsive detection
+            waitTime += 100
             currentSpeed = audioPlayerRepository.playbackState.first().playbackSpeed
         }
         
-        // Pause main audio track before TTS playback to avoid audio conflicts
+        // Add small buffer to ensure rewind is fully complete
+        kotlinx.coroutines.delay(500)
+        
+        // Check if main audio is still playing after rewind completion
         val wasPlaying = audioPlayerRepository.playbackState.first().isPlaying
-        if (wasPlaying) {
-            audioPlayerRepository.pause()
-        }
         
         // Use the TTS service to speak the AI response directly (no file needed)
+        // The GlobalAudioStateManager will handle pausing main audio when TTS starts
         // This runs asynchronously and doesn't block workflow completion
         textToSpeechUseCase.speak(aiResponse!!, source = "AIButton")
             .catch { exception ->
                 // Playback failure is not critical, note is already saved
-                // Resume main audio if it was playing before
-                if (wasPlaying) {
-                    audioPlayerRepository.play()
-                }
+                // The GlobalAudioStateManager will handle resuming main audio when TTS stops
             }
             .collect { result ->
                 when (result) {
                     is TextToSpeechResult.Speaking -> {
                         // TTS is currently speaking the explanation
                     }
-                    is TextToSpeechResult.Completed -> {
-                        // TTS playback completed successfully
+                    is TextToSpeechResult.Success -> {
+                        // TTS playback completed successfully (AndroidTTSEngine emits Success)
                         // Resume main audio if it was playing before
                         if (wasPlaying) {
                             audioPlayerRepository.play()
                         }
+                        // Emit WorkflowCompleted after TTS finishes for UI notification
+                        emit(AILearningWorkflowResult.WorkflowCompleted(note))
+                    }
+                    is TextToSpeechResult.Completed -> {
+                        // TTS playback completed successfully (other engines might emit Completed)
+                        // Resume main audio if it was playing before
+                        if (wasPlaying) {
+                            audioPlayerRepository.play()
+                        }
+                        // Emit WorkflowCompleted after TTS finishes for UI notification
+                        emit(AILearningWorkflowResult.WorkflowCompleted(note))
                     }
                     is TextToSpeechResult.Error -> {
                         // TTS playback failed, but note is already saved
@@ -415,6 +426,8 @@ class AIButtonUseCase @Inject constructor(
                         if (wasPlaying) {
                             audioPlayerRepository.play()
                         }
+                        // Emit WorkflowCompleted even if TTS failed, since note is saved
+                        emit(AILearningWorkflowResult.WorkflowCompleted(note))
                     }
                     else -> { /* Handle other processing states */ }
                 }
