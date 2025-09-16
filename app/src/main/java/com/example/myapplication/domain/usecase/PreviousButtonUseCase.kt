@@ -40,16 +40,45 @@ class PreviousButtonUseCase @Inject constructor(
             // Ensure playback is started
             audioPlayerRepository.play()
             
-            // Start a coroutine to monitor playback and restore original speed
+            // Start a coroutine to monitor playback position and restore original speed
+            // This approach is more resilient to audio pausing/resuming
             slowPlaybackJob = CoroutineScope(Dispatchers.Main).launch {
                 try {
-                    // Calculate real-time duration needed to play the rewound segment at slower speed
-                    // Formula: (audio_duration_ms / playback_speed) = real_time_duration_ms
-                    // Example: 10 seconds at 0.5x speed = 10000ms / 0.5 = 20000ms real time
-                    val slowPlaybackDuration = (actualRewindAmount / rewindSpeed).toLong()
+                    val targetPosition = newPosition + actualRewindAmount
+                    var currentPos = newPosition
+                    var lastPosition = newPosition
+                    var pausedTime = 0L
+                    val startTime = System.currentTimeMillis()
+                    val maxWaitTime = 60000L // 60 seconds maximum wait
                     
-                    // Wait for the rewound segment to finish playing at rewind speed
-                    delay(slowPlaybackDuration)
+                    // Monitor position-based completion with pause detection
+                    while (currentPos < targetPosition && (System.currentTimeMillis() - startTime) < maxWaitTime) {
+                        delay(100) // Check every 100ms
+                        
+                        val playbackState = audioPlayerRepository.playbackState.first()
+                        currentPos = playbackState.currentPosition
+                        
+                        // If audio is paused, don't count this time toward completion
+                        if (!playbackState.isPlaying) {
+                            pausedTime += 100
+                            continue
+                        }
+                        
+                        // If position hasn't advanced significantly, we might be paused or buffering
+                        if (kotlin.math.abs(currentPos - lastPosition) < 50) { // Less than 50ms progress
+                            pausedTime += 100
+                        }
+                        
+                        lastPosition = currentPos
+                        
+                        // If we've reached the target position, break
+                        if (currentPos >= targetPosition) {
+                            break
+                        }
+                    }
+                    
+                    // Add small buffer to ensure rewind segment is fully complete
+                    delay(200)
                     
                     // Restore the user's original playback speed
                     audioPlayerRepository.setPlaybackSpeed(originalPlaybackSpeed)

@@ -367,27 +367,12 @@ class AIButtonUseCase @Inject constructor(
         // Emit Success immediately after note is saved - this stops the AI button processing state
         emit(AILearningWorkflowResult.Success(note))
         
-        // Step 5: Wait for rewind to complete before starting TTS
+        // Step 5: Start TTS without waiting for rewind to complete
         emit(AILearningWorkflowResult.PlayingExplanation)
         
-        // Wait for playback speed to return to 1x (indicating rewind completion)
-        // This ensures TTS starts only after the rewind segment finishes playing
-        var waitTime = 0
-        val maxWaitTime = 30000 // 30 seconds maximum wait
-        var currentSpeed = audioPlayerRepository.playbackState.first().playbackSpeed
-        
-        // Wait for speed to return to original (1.0f) indicating rewind completion
-        while (currentSpeed != 1.0f && waitTime < maxWaitTime) {
-            kotlinx.coroutines.delay(100) // Check every 100ms for more responsive detection
-            waitTime += 100
-            currentSpeed = audioPlayerRepository.playbackState.first().playbackSpeed
-        }
-        
-        // Add small buffer to ensure rewind is fully complete
-        kotlinx.coroutines.delay(500)
-        
-        // Check if main audio is still playing after rewind completion
-        val wasPlaying = audioPlayerRepository.playbackState.first().isPlaying
+        // Don't wait for rewind - let it complete naturally while TTS plays
+        // The GlobalAudioStateManager will handle audio coordination
+        val wasPlaying = true // Assume audio was playing since rewind was triggered
         
         // Use the TTS service to speak the AI response directly (no file needed)
         // The GlobalAudioStateManager will handle pausing main audio when TTS starts
