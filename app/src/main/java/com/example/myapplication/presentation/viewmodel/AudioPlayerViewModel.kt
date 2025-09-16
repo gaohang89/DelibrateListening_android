@@ -228,15 +228,22 @@ class AudioPlayerViewModel @Inject constructor(
                     return@launch
                 }
                 
-                // Rewind by the same duration that AI will extract (20 seconds)
-                // This ensures the user hears the content that will be analyzed
-                val extractionDurationMs = AppConstants.Capture.BEFORE_CURRENT_POSITION_MS // Same as AIButtonUseCase extraction duration
-                android.util.Log.d("AI_DEBUG", "Rewinding by ${extractionDurationMs}ms before AI processing")
+                // Rewind exactly 20 seconds of track playback time (not wall-clock time)
+                // This ensures the user hears exactly 20 seconds of content that will be analyzed
+                val trackContentDurationMs = AppConstants.Capture.BEFORE_CURRENT_POSITION_MS // 20 seconds of track content
+                android.util.Log.d("AI_DEBUG", "Rewinding exactly ${trackContentDurationMs}ms of track content before AI processing")
                 
                 try {
                     val configuration = configurationRepository.getConfiguration().first()
                     val rewindSpeed = configuration.rewindSpeed
-                    previousButtonUseCase(extractionDurationMs, rewindSpeed)
+                    
+                    // Calculate the position difference needed to achieve exactly 20 seconds of track content
+                    // Since rewind plays at rewindSpeed, we need to rewind by exactly trackContentDurationMs position
+                    // The rewind speed affects playback time, but position difference determines track content
+                    val rewindPositionDifference = trackContentDurationMs // Always rewind 20 seconds of position for 20 seconds of content
+                    
+                    android.util.Log.d("AI_DEBUG", "Rewind speed: ${rewindSpeed}x, position difference: ${rewindPositionDifference}ms")
+                    previousButtonUseCase(rewindPositionDifference, rewindSpeed)
                     android.util.Log.d("AI_DEBUG", "Rewind completed successfully")
                 } catch (e: Exception) {
                     android.util.Log.e("AI_DEBUG", "Rewind failed: ${e.message}")
