@@ -625,9 +625,6 @@ class AudioCaptureService @Inject constructor(
             android.util.Log.d("AudioCapture", "First 44 bytes (header): ${writtenBytes.take(44).joinToString(" ") { "%02x".format(it) }}")
             android.util.Log.d("AudioCapture", "Audio data sample: ${writtenBytes.drop(44).take(8).joinToString(" ") { "%02x".format(it) }}")
             
-            // Create debug copy for analysis
-            createDebugCopy(outputFile)
-            
             android.util.Log.d("AudioCapture", "Successfully extracted ${normalizedAudio.size} bytes of normalized audio data")
             true
             
@@ -984,21 +981,7 @@ class AudioCaptureService @Inject constructor(
         return File(context.cacheDir, fileName)
     }
     
-    /**
-     * Create a debug copy of audio file in external storage for analysis.
-     */
-    private fun createDebugCopy(sourceFile: File) {
-        try {
-            val externalDir = context.getExternalFilesDir(null)
-            if (externalDir != null) {
-                val debugFile = File(externalDir, "debug_${sourceFile.name}")
-                sourceFile.copyTo(debugFile, overwrite = true)
-                android.util.Log.d("AudioCapture", "Debug copy saved to: ${debugFile.absolutePath}")
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("AudioCapture", "Failed to create debug copy", e)
-        }
-    }
+
     
     /**
      * Check if audio recording permission is available.
