@@ -47,6 +47,19 @@ object AppConstants {
         const val DEFAULT_TEMPERATURE = 0.7f
         const val CONFIDENCE_THRESHOLD = 0.5f
         
+        // AI Prompt Templates
+        const val PROMPT_TRANSLATE = "你是一个有经验的英语老师，我正在练习英语听力，我听到下面这段没听太清楚也不太理解，请你帮我翻译成中文，" +
+            "需要注意的是这是一段音频的截取，然后通过语音识别生成的文字，所以并不保证开头和结尾是完整、连贯的，也可能会有错" +
+            "误的识别结果,你应该保持警觉并修正可能的错误识别,给出尽量合理连贯的中文翻译，不要添加多余信息。"
+        
+        const val PROMPT_EXPLANATION = "你是一个有经验的英语老师，我正在练习英语听力，我听到下面这段没听太清楚也不太理解，请你帮助我理解" +
+            "，需要注意的是这是一段音频的截取，然后通过语音识别生成的文字，所以并不保证开头和结尾是完整、连贯的，也可能会有错" +
+            "误的识别结果,你应该保持警觉并修正可能的错误识别。 输出格式如下：给出解释，解释包括但不限于(段落里有" +
+            "的就解释，没有就跳过不要硬凑)：上下文理解、语法构成、惯用语或固定搭配、俚语、典故、轶事、长难句拆解、高阶单词及" +
+            "用法、常见单词的不常见用法等。整体力求精简有力，一些常见的点就不用赘述了，只解释难点，痛点，易错点，特殊用法，" +
+            "高级用法，精彩有表现力的用法等，精准点穴。记住，重点是在学英语，你在解释时要往如何帮我学好英语这方面去靠，" +
+            "不要硬凑内容"
+        
         // Progress indicators for different AI processing stages
         const val PROGRESS_AUDIO_CAPTURE_START = 0.1f
         const val PROGRESS_SPEECH_PROCESSING_START = 0.2f

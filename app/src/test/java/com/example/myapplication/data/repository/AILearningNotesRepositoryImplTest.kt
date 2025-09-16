@@ -28,8 +28,10 @@ class AILearningNotesRepositoryImplTest {
         audioFileName = "test_audio.wav",
         audioTimestamp = 0L,
         originalText = "What is machine learning?",
-        aiPrompt = "Explain machine learning",
-        aiResponse = "Machine learning is a subset of artificial intelligence...",
+        translationPrompt = "Translate: What is machine learning?",
+        translationResponse = "什么是机器学习？",
+        explanationPrompt = "Explain machine learning",
+        explanationResponse = "Machine learning is a subset of artificial intelligence...",
         audioResponse = null,
         createdAt = LocalDateTime.now(),
         tags = listOf("AI", "ML", "Education"),
@@ -41,11 +43,13 @@ class AILearningNotesRepositoryImplTest {
         audioFileName = "test_audio.wav",
         audioTimestamp = 0L,
         originalText = "What is machine learning?",
-        aiPrompt = "Explain machine learning",
-        aiResponse = "Machine learning is a subset of artificial intelligence...",
+        translationPrompt = "Translate: What is machine learning?",
+        translationResponse = "什么是机器学习？",
+        explanationPrompt = "Explain machine learning",
+        explanationResponse = "Machine learning is a subset of artificial intelligence...",
         audioResponse = null,
-        createdAt = LocalDateTime.now(),
-        tags = listOf("AI", "ML", "Education"),
+        createdAt = System.currentTimeMillis(),
+        tags = "[\"AI\", \"ML\", \"Education\"]",
         isFavorite = false
     )
     
@@ -284,12 +288,11 @@ class AILearningNotesRepositoryImplTest {
         val noteId = "1"
         val newTag = "NewTag"
         val currentNote = testNote.copy(tags = listOf("AI", "ML"))
-        val expectedTags = listOf("AI", "ML", "NewTag")
         
         coEvery { dao.getNoteById(noteId) } returns AILearningNoteMapper.toEntity(currentNote)
         coEvery { dao.updateNote(any()) } just Runs
         every { AILearningNoteMapper.toDomainModel(any()) } returns currentNote
-        every { AILearningNoteMapper.toEntity(any()) } returns testEntity.copy(tags = expectedTags)
+        every { AILearningNoteMapper.toEntity(any()) } returns testEntity.copy(tags = "[\"AI\", \"ML\", \"Education\", \"$newTag\"]")
         
         // Act
         val result = repository.addTags(noteId, listOf(newTag))
@@ -327,12 +330,11 @@ class AILearningNotesRepositoryImplTest {
         val noteId = "1"
         val tagToRemove = "ML"
         val currentNote = testNote.copy(tags = listOf("AI", "ML", "Education"))
-        val expectedTags = listOf("AI", "Education")
         
         coEvery { dao.getNoteById(noteId) } returns AILearningNoteMapper.toEntity(currentNote)
         coEvery { dao.updateNote(any()) } just Runs
         every { AILearningNoteMapper.toDomainModel(any()) } returns currentNote
-        every { AILearningNoteMapper.toEntity(any()) } returns testEntity.copy(tags = expectedTags)
+        every { AILearningNoteMapper.toEntity(any()) } returns testEntity.copy(tags = "[\"AI\", \"Education\"]")
         
         // Act
         val result = repository.removeTags(noteId, listOf(tagToRemove))

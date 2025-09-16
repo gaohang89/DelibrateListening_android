@@ -6,6 +6,7 @@ import com.example.myapplication.data.service.AudioCaptureService
 import com.example.myapplication.domain.model.AILearningNote
 import com.example.myapplication.domain.model.AIProcessingStatus
 import com.example.myapplication.domain.repository.AILearningNotesRepository
+import com.example.myapplication.domain.repository.AudioPlayerRepository
 import com.example.myapplication.domain.service.*
 import com.example.myapplication.domain.service.AIProvider
 import com.example.myapplication.domain.service.AIServiceResult
@@ -35,6 +36,7 @@ class AIButtonUseCaseTest {
     private val textToSpeechService = mockk<TextToSpeechService>()
     private val notesRepository = mockk<AILearningNotesRepository>()
     private val audioCaptureService = mockk<AudioCaptureService>()
+    private val audioPlayerRepository = mockk<AudioPlayerRepository>()
     private val exoPlayer = mockk<ExoPlayer>()
     
     // Test subject
@@ -54,7 +56,8 @@ class AIButtonUseCaseTest {
             aiService = aiService,
             textToSpeechService = textToSpeechService,
             notesRepository = notesRepository,
-            audioCaptureService = audioCaptureService
+            audioCaptureService = audioCaptureService,
+            audioPlayerRepository = audioPlayerRepository
         )
         
         // Default mock behaviors
@@ -290,8 +293,10 @@ class AIButtonUseCaseTest {
             audioFileName = "test_audio.wav",
             audioTimestamp = 0L,
             originalText = testText,
-            aiPrompt = "Explain this: $testText",
-            aiResponse = testExplanation,
+            translationPrompt = "Translate this: $testText",
+            translationResponse = "Translation of $testText",
+            explanationPrompt = "Explain this: $testText",
+            explanationResponse = testExplanation,
             audioResponse = testAudioOutputFile.absolutePath,
             createdAt = LocalDateTime.now(),
             tags = listOf("test"),

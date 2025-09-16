@@ -1,6 +1,7 @@
 package com.example.myapplication.data.service
 
 import com.example.myapplication.data.config.AIConfigLoader
+import com.example.myapplication.domain.repository.ConfigurationRepository
 import com.example.myapplication.domain.service.AIProvider
 import com.example.myapplication.domain.service.AIServiceConfig
 import com.example.myapplication.domain.service.AIServiceResult
@@ -20,10 +21,12 @@ class AIServiceImplTest {
     
     private lateinit var aiService: AIServiceImpl
     private lateinit var mockAIConfigLoader: AIConfigLoader
+    private lateinit var mockConfigurationRepository: ConfigurationRepository
     
     @Before
     fun setup() {
         mockAIConfigLoader = mockk()
+        mockConfigurationRepository = mockk()
         
         // Setup default configuration with no cloud configuration
         val defaultConfig = AIServiceConfig(
@@ -41,7 +44,7 @@ class AIServiceImplTest {
         every { mockAIConfigLoader.isCloudConfigured() } returns false
         every { mockAIConfigLoader.getDefaultProvider() } returns AIProvider.LOCAL
         
-        aiService = AIServiceImpl(mockAIConfigLoader)
+        aiService = AIServiceImpl(mockAIConfigLoader, mockConfigurationRepository)
     }
     
     @Test
